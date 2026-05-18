@@ -215,7 +215,7 @@ function parseCsvRows(text: string): Promise<Record<string, unknown>[]> {
       header: true,
       skipEmptyLines: true,
       complete: (results) => resolve(results.data),
-      error: (error) => reject(error),
+      error: (error: unknown) => reject(error),
     });
   });
 }
