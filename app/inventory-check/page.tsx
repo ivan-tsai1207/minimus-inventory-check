@@ -543,12 +543,15 @@ export default function InventoryCheckPage() {
       return;
     }
     try {
-      const csvUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(targetSheet)}`;
-      const response = await fetch(csvUrl);
+      const response = await fetch(
+        `/api/sheet-products?sheetUrl=${encodeURIComponent(sheetUrl.trim())}&sheetName=${encodeURIComponent(
+          targetSheet,
+        )}`,
+      );
       if (!response.ok) throw new Error("讀取 Google Sheet 失敗");
-      const csvText = await response.text();
-      const rows = await parseCsvRows(csvText);
-      const importedProducts = mapRowsToProducts(rows);
+      const data = (await response.json()) as { products?: Product[]; error?: string };
+      if (data.error) throw new Error(data.error);
+      const importedProducts = data.products ?? [];
       if (importedProducts.length === 0) {
         setScanStatus({ type: "error", message: "讀取成功，但找不到商品 ID / 商品名欄位" });
         return;
