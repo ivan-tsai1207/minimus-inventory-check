@@ -95,6 +95,38 @@ function parseCsvRows(text: string): Promise<Record<string, unknown>[]> {
   });
 }
 
+function parseCsvMatrix(text: string): Promise<string[][]> {
+  return new Promise((resolve, reject) => {
+    Papa.parse<string[]>(text, {
+      skipEmptyLines: true,
+      complete: (results) => resolve(results.data),
+      error: (error: unknown) => reject(error),
+    });
+  });
+}
+
+function mapMatrixToProducts(rows: string[][]): Product[] {
+  const productMap = new Map<string, Product>();
+
+  for (const row of rows) {
+    const productId = String(row[0] ?? "").trim();
+    const itemName = String(row[1] ?? "").trim();
+
+    if (!/^\d{6,}$/.test(productId) || !itemName) {
+      continue;
+    }
+
+    productMap.set(productId, {
+      productId,
+      itemName,
+      color: String(row[2] ?? "").trim(),
+      size: String(row[3] ?? "").trim(),
+    });
+  }
+
+  return [...productMap.values()].sort((a, b) => a.productId.localeCompare(b.productId));
+}
+
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const sheetUrl = searchParams.get("sheetUrl") ?? "";
@@ -116,7 +148,12 @@ export async function GET(request: Request) {
 
   const csvText = await response.text();
   const rows = await parseCsvRows(csvText);
-  const products = mapRowsToProducts(rows);
+  let products = mapRowsToProducts(rows);
+
+  if (products.length === 0) {
+    const matrixRows = await parseCsvMatrix(csvText);
+    products = mapMatrixToProducts(matrixRows);
+  }
 
   return NextResponse.json({ products });
 }
