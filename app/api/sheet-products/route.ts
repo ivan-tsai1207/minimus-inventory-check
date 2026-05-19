@@ -147,12 +147,12 @@ export async function GET(request: Request) {
   }
 
   const csvText = await response.text();
-  const rows = await parseCsvRows(csvText);
-  let products = mapRowsToProducts(rows);
+  const matrixRows = await parseCsvMatrix(csvText);
+  let products = mapMatrixToProducts(matrixRows);
 
   if (products.length === 0) {
-    const matrixRows = await parseCsvMatrix(csvText);
-    products = mapMatrixToProducts(matrixRows);
+    const rows = await parseCsvRows(csvText);
+    products = mapRowsToProducts(rows);
   }
 
   return NextResponse.json({ products });
