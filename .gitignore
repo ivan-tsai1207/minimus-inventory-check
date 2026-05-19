@@ -4,3 +4,6 @@ out
 dist
 .DS_Store
 *.log
+.vercel
+.tools
+tsconfig.tsbuildinfo

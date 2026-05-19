@@ -28,6 +28,7 @@ type InventoryCheckItem = {
   quantity: number;
   inboundConfirmStatus: InboundConfirmStatus;
   note: string;
+  inventoryDate: string;
   firstScannedAt: string;
   lastScannedAt: string;
 };
@@ -62,6 +63,7 @@ const UNKNOWN_ITEMS_STORAGE_KEY = "unknownItems";
 const QUANTITY_LABEL_STORAGE_KEY = "quantityColumnLabel";
 const LAST_SCANNED_STORAGE_KEY = "lastScannedProduct";
 const DEFAULT_QUANTITY_COLUMN_LABEL = "庫存盤點數量";
+const DEFAULT_INVENTORY_SHEET_NAME = "棚卸 2026年4月27日";
 
 const INVENTORY_STATUS_OPTIONS: InventoryStatus[] = ["待盤點", "已盤點", "異常"];
 const INBOUND_CONFIRM_OPTIONS: InboundConfirmStatus[] = ["未確認", "已確認", "異常", "不入庫"];
@@ -209,6 +211,20 @@ function mapRowsToProducts(rows: Record<string, unknown>[]): Product[] {
   return [...productMap.values()].sort((a, b) => a.productId.localeCompare(b.productId));
 }
 
+function parseSheetId(sheetUrl: string): string {
+  const match = sheetUrl.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+  return match?.[1] ?? "";
+}
+
+function inferDateFromSheetName(sheetName: string): string {
+  const match = sheetName.match(/(\d{4})\D+(\d{1,2})\D+(\d{1,2})/);
+  if (!match) return "";
+  const y = match[1];
+  const m = match[2].padStart(2, "0");
+  const d = match[3].padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 function parseCsvRows(text: string): Promise<Record<string, unknown>[]> {
   return new Promise((resolve, reject) => {
     Papa.parse<Record<string, unknown>>(text, {
@@ -274,6 +290,11 @@ export default function InventoryCheckPage() {
     message: "請先匯入商品主檔，然後開始掃描商品 ID",
   });
   const [barcodeTestMode, setBarcodeTestMode] = useState(false);
+  const [sheetUrl, setSheetUrl] = useState(
+    "https://docs.google.com/spreadsheets/d/1CVbE5drRU9j7MtHPBIqB4Yu1nehpSJzppOuPtWodsIU/edit?usp=sharing",
+  );
+  const [sheetName, setSheetName] = useState(DEFAULT_INVENTORY_SHEET_NAME);
+  const [inventoryDate, setInventoryDate] = useState(inferDateFromSheetName(DEFAULT_INVENTORY_SHEET_NAME));
 
   const effectiveQuantityColumnLabel = quantityColumnLabel.trim() || DEFAULT_QUANTITY_COLUMN_LABEL;
 
@@ -454,6 +475,7 @@ export default function InventoryCheckPage() {
         quantity: 1,
         inboundConfirmStatus: "未確認",
         note: "",
+        inventoryDate: inventoryDate || new Date().toISOString().slice(0, 10),
         firstScannedAt: now,
         lastScannedAt: now,
       };
@@ -513,11 +535,44 @@ export default function InventoryCheckPage() {
     }
   };
 
+  const handleLoadFromGoogleSheet = async () => {
+    const sheetId = parseSheetId(sheetUrl.trim());
+    const targetSheet = sheetName.trim();
+    if (!sheetId || !targetSheet) {
+      setScanStatus({ type: "error", message: "請確認 Google Sheet 連結與工作表名稱" });
+      return;
+    }
+    try {
+      const csvUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(targetSheet)}`;
+      const response = await fetch(csvUrl);
+      if (!response.ok) throw new Error("讀取 Google Sheet 失敗");
+      const csvText = await response.text();
+      const rows = await parseCsvRows(csvText);
+      const importedProducts = mapRowsToProducts(rows);
+      if (importedProducts.length === 0) {
+        setScanStatus({ type: "error", message: "讀取成功，但找不到商品 ID / 商品名欄位" });
+        return;
+      }
+      setProducts(importedProducts);
+      if (!inventoryDate) {
+        setInventoryDate(inferDateFromSheetName(targetSheet));
+      }
+      setScanStatus({ type: "success", message: `已載入 ${targetSheet}，共 ${importedProducts.length} 筆` });
+      focusBarcodeInput();
+    } catch (error) {
+      setScanStatus({
+        type: "error",
+        message: `載入 Google Sheet 失敗：${error instanceof Error ? error.message : "未知錯誤"}`,
+      });
+    }
+  };
+
   const getInventoryExportRows = (): Record<string, string | number>[] => {
     return inventoryItems.map((item) => ({
       庫存盤點狀態: item.inventoryStatus,
       "商品 ID": item.productId,
       商品名: item.itemName,
+      盤點日期: item.inventoryDate || "-",
       顏色: item.color,
       尺寸: item.size,
       [effectiveQuantityColumnLabel]: item.quantity,
@@ -564,6 +619,7 @@ export default function InventoryCheckPage() {
       "庫存盤點狀態",
       "商品 ID",
       "商品名",
+      "盤點日期",
       "顏色",
       "尺寸",
       effectiveQuantityColumnLabel,
@@ -720,6 +776,37 @@ export default function InventoryCheckPage() {
       </section>
 
       <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="grid gap-3 md:grid-cols-3">
+          <div>
+            <label className="block text-sm font-medium text-slate-700">Google Sheet 連結</label>
+            <input
+              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+              value={sheetUrl}
+              onChange={(event) => setSheetUrl(event.target.value)}
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700">工作表名稱</label>
+            <input
+              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+              value={sheetName}
+              onChange={(event) => {
+                const nextName = event.target.value;
+                setSheetName(nextName);
+                setInventoryDate(inferDateFromSheetName(nextName) || inventoryDate);
+              }}
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700">盤點日期</label>
+            <input
+              type="date"
+              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+              value={inventoryDate}
+              onChange={(event) => setInventoryDate(event.target.value)}
+            />
+          </div>
+        </div>
         <div className="flex flex-wrap gap-2">
           <input
             ref={productFileInputRef}
@@ -734,6 +821,13 @@ export default function InventoryCheckPage() {
             onClick={() => productFileInputRef.current?.click()}
           >
             匯入商品主檔
+          </button>
+          <button
+            type="button"
+            className="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-100"
+            onClick={handleLoadFromGoogleSheet}
+          >
+            載入指定工作表
           </button>
           <button
             type="button"
@@ -794,6 +888,7 @@ export default function InventoryCheckPage() {
                 <th className="px-2 py-2 font-medium text-slate-700">庫存盤點狀態</th>
                 <th className="px-2 py-2 font-medium text-slate-700">商品 ID</th>
                 <th className="px-2 py-2 font-medium text-slate-700">商品名</th>
+                <th className="px-2 py-2 font-medium text-slate-700">盤點日期</th>
                 <th className="px-2 py-2 font-medium text-slate-700">顏色</th>
                 <th className="px-2 py-2 font-medium text-slate-700">尺寸</th>
                 <th className="px-2 py-2 font-medium text-slate-700">{effectiveQuantityColumnLabel}</th>
@@ -807,7 +902,7 @@ export default function InventoryCheckPage() {
             <tbody>
               {inventoryItems.length === 0 ? (
                 <tr>
-                  <td colSpan={11} className="px-2 py-6 text-center text-slate-500">
+                  <td colSpan={12} className="px-2 py-6 text-center text-slate-500">
                     尚無盤點資料
                   </td>
                 </tr>
@@ -835,6 +930,7 @@ export default function InventoryCheckPage() {
                     </td>
                     <td className="px-2 py-2 font-mono">{item.productId}</td>
                     <td className="px-2 py-2">{item.itemName || "-"}</td>
+                    <td className="px-2 py-2 whitespace-nowrap">{item.inventoryDate || "-"}</td>
                     <td className="px-2 py-2">{item.color || "-"}</td>
                     <td className="px-2 py-2">{item.size || "-"}</td>
                     <td className="px-2 py-2">
