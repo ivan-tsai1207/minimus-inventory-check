@@ -1,5 +1,4 @@
 "use client";
-/* eslint-disable @next/next/no-img-element */
 
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -40,16 +39,6 @@ type UnknownItem = {
   note: string;
 };
 
-type LastScannedProduct = {
-  productId: string;
-  itemName: string;
-  color: string;
-  size: string;
-  imageUrl?: string;
-  quantity: number;
-  scannedAt: string;
-};
-
 type ScanStatus =
   | { type: "idle"; message: string }
   | { type: "success"; message: string }
@@ -61,7 +50,6 @@ const PRODUCTS_STORAGE_KEY = "products";
 const INVENTORY_ITEMS_STORAGE_KEY = "inventoryCheckItems";
 const UNKNOWN_ITEMS_STORAGE_KEY = "unknownItems";
 const QUANTITY_LABEL_STORAGE_KEY = "quantityColumnLabel";
-const LAST_SCANNED_STORAGE_KEY = "lastScannedProduct";
 const DEFAULT_QUANTITY_COLUMN_LABEL = "庫存盤點數量";
 const DEFAULT_INVENTORY_SHEET_NAME = "棚卸 2026年4月27日";
 
@@ -276,6 +264,8 @@ export default function InventoryCheckPage() {
   const router = useRouter();
   const barcodeInputRef = useRef<HTMLInputElement>(null);
   const productFileInputRef = useRef<HTMLInputElement>(null);
+  const autoScanTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastAutoProcessedRef = useRef("");
 
   const [isHydrated, setIsHydrated] = useState(false);
   const [operator, setOperator] = useState("");
@@ -283,7 +273,6 @@ export default function InventoryCheckPage() {
   const [inventoryItems, setInventoryItems] = useState<InventoryCheckItem[]>([]);
   const [unknownItems, setUnknownItems] = useState<UnknownItem[]>([]);
   const [quantityColumnLabel, setQuantityColumnLabel] = useState(DEFAULT_QUANTITY_COLUMN_LABEL);
-  const [lastScannedProduct, setLastScannedProduct] = useState<LastScannedProduct | null>(null);
   const [barcodeInput, setBarcodeInput] = useState("");
   const [scanStatus, setScanStatus] = useState<ScanStatus>({
     type: "info",
@@ -321,7 +310,6 @@ export default function InventoryCheckPage() {
       readStorage<string>(QUANTITY_LABEL_STORAGE_KEY, DEFAULT_QUANTITY_COLUMN_LABEL) ||
         DEFAULT_QUANTITY_COLUMN_LABEL,
     );
-    setLastScannedProduct(readStorage<LastScannedProduct | null>(LAST_SCANNED_STORAGE_KEY, null));
     setIsHydrated(true);
     setScanStatus({ type: "info", message: "系統已就緒，請掃描商品 ID" });
 
@@ -358,17 +346,6 @@ export default function InventoryCheckPage() {
     localStorage.setItem(QUANTITY_LABEL_STORAGE_KEY, quantityColumnLabel);
   }, [quantityColumnLabel, isHydrated]);
 
-  useEffect(() => {
-    if (!isHydrated) {
-      return;
-    }
-    if (!lastScannedProduct) {
-      localStorage.removeItem(LAST_SCANNED_STORAGE_KEY);
-      return;
-    }
-    localStorage.setItem(LAST_SCANNED_STORAGE_KEY, JSON.stringify(lastScannedProduct));
-  }, [lastScannedProduct, isHydrated]);
-
   const focusBarcodeInput = () => {
     window.requestAnimationFrame(() => {
       barcodeInputRef.current?.focus();
@@ -380,7 +357,7 @@ export default function InventoryCheckPage() {
     updater: (item: InventoryCheckItem) => InventoryCheckItem | null,
     options: { touchTimestamp?: boolean; reorderByLastScanned?: boolean } = {},
   ) => {
-    const touchTimestamp = options.touchTimestamp ?? true;
+    const touchTimestamp = options.touchTimestamp ?? false;
     const reorderByLastScanned = options.reorderByLastScanned ?? false;
     const now = new Date().toISOString();
 
@@ -408,10 +385,8 @@ export default function InventoryCheckPage() {
     });
   };
 
-  const handleBarcodeSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const productId = barcodeInput.trim();
-
+  const processBarcode = (rawValue: string) => {
+    const productId = rawValue.trim();
     if (!productId) {
       setScanStatus({ type: "error", message: "請掃描商品 ID" });
       focusBarcodeInput();
@@ -484,22 +459,44 @@ export default function InventoryCheckPage() {
       return sortItemsByLastScannedAtDesc([newItem, ...prevItems]);
     });
 
-    setLastScannedProduct({
-      productId: product.productId,
-      itemName: product.itemName,
-      color: product.color,
-      size: product.size,
-      imageUrl: product.imageUrl,
-      quantity: currentQuantity,
-      scannedAt: now,
-    });
     setScanStatus({
       type: "success",
       message: `已掃描：${product.itemName} / ${product.color} / ${product.size}（數量 ${currentQuantity}）`,
     });
     setBarcodeInput("");
+    lastAutoProcessedRef.current = productId;
     focusBarcodeInput();
   };
+
+  const handleBarcodeSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    processBarcode(barcodeInput);
+  };
+
+  useEffect(() => {
+    if (!isHydrated) {
+      return;
+    }
+    const candidate = barcodeInput.trim();
+    if (!candidate) {
+      return;
+    }
+    if (candidate === lastAutoProcessedRef.current) {
+      return;
+    }
+    if (autoScanTimeoutRef.current) {
+      clearTimeout(autoScanTimeoutRef.current);
+    }
+    autoScanTimeoutRef.current = setTimeout(() => {
+      processBarcode(candidate);
+    }, 180);
+
+    return () => {
+      if (autoScanTimeoutRef.current) {
+        clearTimeout(autoScanTimeoutRef.current);
+      }
+    };
+  }, [barcodeInput, isHydrated]);
 
   const handleProductFileImport = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -586,14 +583,6 @@ export default function InventoryCheckPage() {
     }));
   };
 
-  const getUnknownExportRows = (): Record<string, string>[] => {
-    return unknownItems.map((item) => ({
-      "商品 ID": item.productId,
-      掃描時間: formatDateTime(item.scannedAt),
-      備註: item.note,
-    }));
-  };
-
   const handleExportCsv = () => {
     if (inventoryItems.length === 0) {
       setScanStatus({ type: "error", message: "目前沒有盤點資料可匯出" });
@@ -610,13 +599,12 @@ export default function InventoryCheckPage() {
   };
 
   const handleExportXlsx = () => {
-    if (inventoryItems.length === 0 && unknownItems.length === 0) {
+    if (inventoryItems.length === 0) {
       setScanStatus({ type: "error", message: "目前沒有資料可匯出" });
       return;
     }
 
     const detailsRows = getInventoryExportRows();
-    const unknownRows = getUnknownExportRows();
 
     const detailHeaders = [
       "庫存盤點狀態",
@@ -631,7 +619,6 @@ export default function InventoryCheckPage() {
       "首次掃描時間",
       "最後掃描時間",
     ];
-    const unknownHeaders = ["商品 ID", "掃描時間", "備註"];
 
     const workbook = XLSX.utils.book_new();
 
@@ -641,19 +628,13 @@ export default function InventoryCheckPage() {
     }
     XLSX.utils.book_append_sheet(workbook, detailSheet, "盤點明細");
 
-    const unknownSheet = XLSX.utils.json_to_sheet(unknownRows, { header: unknownHeaders });
-    if (unknownRows.length === 0) {
-      XLSX.utils.sheet_add_aoa(unknownSheet, [unknownHeaders], { origin: "A1" });
-    }
-    XLSX.utils.book_append_sheet(workbook, unknownSheet, "查無商品");
-
     const workbookBuffer = XLSX.write(workbook, { bookType: "xlsx", type: "array" });
     const blob = new Blob([workbookBuffer], {
       type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     });
     const fileName = `inventory-check-${formatFileTimestamp(new Date())}.xlsx`;
     downloadBlob(blob, fileName);
-    setScanStatus({ type: "success", message: "XLSX 匯出完成（含盤點明細與查無商品）" });
+    setScanStatus({ type: "success", message: "XLSX 匯出完成" });
     focusBarcodeInput();
   };
 
@@ -663,12 +644,10 @@ export default function InventoryCheckPage() {
       return;
     }
 
-    const now = new Date().toISOString();
     setInventoryItems((prevItems) =>
       prevItems.map((item) => ({
         ...item,
         inboundConfirmStatus: "已確認",
-        lastScannedAt: now,
       })),
     );
     setScanStatus({ type: "success", message: "完成入庫：所有明細已標記為已確認" });
@@ -683,7 +662,6 @@ export default function InventoryCheckPage() {
 
     setInventoryItems([]);
     setUnknownItems([]);
-    setLastScannedProduct(null);
     setScanStatus({ type: "info", message: "已清空本次盤點資料" });
     focusBarcodeInput();
   };
@@ -729,8 +707,9 @@ export default function InventoryCheckPage() {
             ref={barcodeInputRef}
             value={barcodeInput}
             onChange={(event) => setBarcodeInput(event.target.value)}
+            onBlur={focusBarcodeInput}
             className="w-full rounded-md border border-slate-300 px-3 py-3 text-lg tracking-wide outline-none transition focus:border-slate-500"
-            placeholder="請掃描商品條碼後按 Enter"
+            placeholder="請直接連續掃描商品條碼"
             autoComplete="off"
             inputMode="numeric"
           />
@@ -738,31 +717,6 @@ export default function InventoryCheckPage() {
             {scanStatus.message}
           </p>
         </form>
-      </section>
-
-      <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
-        <h2 className="text-base font-semibold">最近掃描商品</h2>
-        {lastScannedProduct ? (
-          <div className="mt-3 grid gap-4 md:grid-cols-[1fr_auto] md:items-start">
-            <div className="grid gap-2 sm:grid-cols-2">
-              <p className="text-sm text-slate-700">商品 ID：{lastScannedProduct.productId}</p>
-              <p className="text-sm text-slate-700">商品名：{lastScannedProduct.itemName || "-"}</p>
-              <p className="text-sm text-slate-700">顏色：{lastScannedProduct.color || "-"}</p>
-              <p className="text-sm text-slate-700">尺寸：{lastScannedProduct.size || "-"}</p>
-              <p className="text-sm text-slate-700">本次數量：{lastScannedProduct.quantity}</p>
-              <p className="text-sm text-slate-700">掃描時間：{formatDateTime(lastScannedProduct.scannedAt)}</p>
-            </div>
-            {lastScannedProduct.imageUrl ? (
-              <img
-                src={lastScannedProduct.imageUrl}
-                alt={lastScannedProduct.itemName || "商品圖片"}
-                className="h-28 w-28 rounded-md border border-slate-200 object-cover"
-              />
-            ) : null}
-          </div>
-        ) : (
-          <p className="mt-2 text-sm text-slate-500">尚無掃描紀錄</p>
-        )}
       </section>
 
       <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
@@ -897,15 +851,14 @@ export default function InventoryCheckPage() {
                 <th className="px-2 py-2 font-medium text-slate-700">{effectiveQuantityColumnLabel}</th>
                 <th className="px-2 py-2 font-medium text-slate-700">入庫確認狀態</th>
                 <th className="px-2 py-2 font-medium text-slate-700">備註</th>
-                <th className="px-2 py-2 font-medium text-slate-700">首次掃描時間</th>
-                <th className="px-2 py-2 font-medium text-slate-700">最後掃描時間</th>
+                <th className="px-2 py-2 font-medium text-slate-700">盤點時間</th>
                 <th className="px-2 py-2 font-medium text-slate-700">操作</th>
               </tr>
             </thead>
             <tbody>
               {inventoryItems.length === 0 ? (
                 <tr>
-                  <td colSpan={12} className="px-2 py-6 text-center text-slate-500">
+                  <td colSpan={11} className="px-2 py-6 text-center text-slate-500">
                     尚無盤點資料
                   </td>
                 </tr>
@@ -984,7 +937,6 @@ export default function InventoryCheckPage() {
                         }}
                       />
                     </td>
-                    <td className="px-2 py-2 whitespace-nowrap">{formatDateTime(item.firstScannedAt)}</td>
                     <td className="px-2 py-2 whitespace-nowrap">{formatDateTime(item.lastScannedAt)}</td>
                     <td className="px-2 py-2">
                       <div className="flex gap-1">
@@ -1028,62 +980,6 @@ export default function InventoryCheckPage() {
                           刪除
                         </button>
                       </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
-        <h2 className="text-base font-semibold">查無商品清單</h2>
-        <div className="mt-3 overflow-x-auto">
-          <table className="min-w-full border-collapse text-left text-sm">
-            <thead>
-              <tr className="border-b border-slate-200 bg-slate-100">
-                <th className="px-2 py-2 font-medium text-slate-700">商品 ID</th>
-                <th className="px-2 py-2 font-medium text-slate-700">掃描時間</th>
-                <th className="px-2 py-2 font-medium text-slate-700">備註</th>
-                <th className="px-2 py-2 font-medium text-slate-700">操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {unknownItems.length === 0 ? (
-                <tr>
-                  <td colSpan={4} className="px-2 py-6 text-center text-slate-500">
-                    尚無查無商品資料
-                  </td>
-                </tr>
-              ) : (
-                unknownItems.map((item) => (
-                  <tr key={item.id} className="border-b border-slate-100">
-                    <td className="px-2 py-2 font-mono">{item.productId}</td>
-                    <td className="px-2 py-2 whitespace-nowrap">{formatDateTime(item.scannedAt)}</td>
-                    <td className="px-2 py-2">
-                      <input
-                        value={item.note}
-                        className="w-56 rounded-md border border-slate-300 px-2 py-1"
-                        onChange={(event) =>
-                          setUnknownItems((prevItems) =>
-                            prevItems.map((row) =>
-                              row.id === item.id ? { ...row, note: event.target.value } : row,
-                            ),
-                          )
-                        }
-                      />
-                    </td>
-                    <td className="px-2 py-2">
-                      <button
-                        type="button"
-                        className="rounded-md border border-rose-300 px-2 py-1 text-xs text-rose-700 hover:bg-rose-50"
-                        onClick={() =>
-                          setUnknownItems((prevItems) => prevItems.filter((row) => row.id !== item.id))
-                        }
-                      >
-                        刪除
-                      </button>
                     </td>
                   </tr>
                 ))
