@@ -24,19 +24,12 @@ type InventoryCheckItem = {
   itemName: string;
   color: string;
   size: string;
-  quantity: number;
+  quantity: number | null;
   inboundConfirmStatus: InboundConfirmStatus;
   note: string;
   inventoryDate: string;
   firstScannedAt: string;
   lastScannedAt: string;
-};
-
-type UnknownItem = {
-  id: string;
-  productId: string;
-  scannedAt: string;
-  note: string;
 };
 
 type ScanStatus =
@@ -45,12 +38,18 @@ type ScanStatus =
   | { type: "error"; message: string }
   | { type: "info"; message: string };
 
+type BarcodeDetectorResult = { rawValue?: string };
+
+type BarcodeDetectorConstructor = new (options?: {
+  formats?: string[];
+}) => {
+  detect: (source: ImageBitmapSource) => Promise<BarcodeDetectorResult[]>;
+};
+
 const OPERATOR_STORAGE_KEY = "operator";
 const PRODUCTS_STORAGE_KEY = "products";
 const INVENTORY_ITEMS_STORAGE_KEY = "inventoryCheckItems";
-const UNKNOWN_ITEMS_STORAGE_KEY = "unknownItems";
-const QUANTITY_LABEL_STORAGE_KEY = "quantityColumnLabel";
-const DEFAULT_QUANTITY_COLUMN_LABEL = "庫存盤點數量";
+const QUANTITY_COLUMN_LABEL = "盤點數量";
 const DEFAULT_INVENTORY_SHEET_NAME = "棚卸 2026年4月27日";
 
 const INVENTORY_STATUS_OPTIONS: InventoryStatus[] = ["待盤點", "已盤點", "異常"];
@@ -70,13 +69,6 @@ function readStorage<T>(key: string, fallback: T): T {
 
 function normalizeHeader(value: string): string {
   return value.toLowerCase().replace(/\s+/g, "").replace(/[()（）\[\]{}\-_/]/g, "");
-}
-
-function createUnknownId(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
 function parseNumber(value: unknown): number | undefined {
@@ -104,7 +96,14 @@ function formatDateTime(value: string): string {
 }
 
 function sortItemsByLastScannedAtDesc(items: InventoryCheckItem[]): InventoryCheckItem[] {
-  return [...items].sort((a, b) => b.lastScannedAt.localeCompare(a.lastScannedAt));
+  return [...items].sort((a, b) => {
+    const aTime = a.lastScannedAt || "";
+    const bTime = b.lastScannedAt || "";
+    if (aTime !== bTime) {
+      return bTime.localeCompare(aTime);
+    }
+    return a.productId.localeCompare(b.productId);
+  });
 }
 
 function downloadBlob(blob: Blob, fileName: string) {
@@ -264,35 +263,40 @@ export default function InventoryCheckPage() {
   const router = useRouter();
   const barcodeInputRef = useRef<HTMLInputElement>(null);
   const productFileInputRef = useRef<HTMLInputElement>(null);
+  const cameraVideoRef = useRef<HTMLVideoElement>(null);
   const autoScanTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cameraScanTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastAutoProcessedRef = useRef("");
+  const lastCameraProcessedRef = useRef<{ code: string; time: number } | null>(null);
+  const cameraStreamRef = useRef<MediaStream | null>(null);
 
   const [isHydrated, setIsHydrated] = useState(false);
   const [operator, setOperator] = useState("");
   const [products, setProducts] = useState<Product[]>([]);
   const [inventoryItems, setInventoryItems] = useState<InventoryCheckItem[]>([]);
-  const [unknownItems, setUnknownItems] = useState<UnknownItem[]>([]);
-  const [quantityColumnLabel, setQuantityColumnLabel] = useState(DEFAULT_QUANTITY_COLUMN_LABEL);
   const [barcodeInput, setBarcodeInput] = useState("");
   const [scanStatus, setScanStatus] = useState<ScanStatus>({
     type: "info",
     message: "請先匯入商品主檔，然後開始掃描商品 ID",
   });
-  const [barcodeTestMode, setBarcodeTestMode] = useState(false);
   const [sheetUrl, setSheetUrl] = useState(
     "https://docs.google.com/spreadsheets/d/1CVbE5drRU9j7MtHPBIqB4Yu1nehpSJzppOuPtWodsIU/edit?usp=sharing",
   );
   const [sheetName, setSheetName] = useState(DEFAULT_INVENTORY_SHEET_NAME);
   const [inventoryDate, setInventoryDate] = useState(inferDateFromSheetName(DEFAULT_INVENTORY_SHEET_NAME));
-
-  const effectiveQuantityColumnLabel = quantityColumnLabel.trim() || DEFAULT_QUANTITY_COLUMN_LABEL;
+  const [isCameraScannerOpen, setIsCameraScannerOpen] = useState(false);
+  const [isCameraReady, setIsCameraReady] = useState(false);
 
   const productMap = useMemo(() => {
     return new Map(products.map((product) => [product.productId, product]));
   }, [products]);
 
   const totalQuantity = useMemo(() => {
-    return inventoryItems.reduce((sum, item) => sum + item.quantity, 0);
+    return inventoryItems.reduce((sum, item) => sum + (item.quantity ?? 0), 0);
+  }, [inventoryItems]);
+
+  const displayInventoryItems = useMemo(() => {
+    return sortItemsByLastScannedAtDesc(inventoryItems);
   }, [inventoryItems]);
 
   useEffect(() => {
@@ -305,11 +309,6 @@ export default function InventoryCheckPage() {
     setOperator(savedOperator);
     setProducts(readStorage<Product[]>(PRODUCTS_STORAGE_KEY, []));
     setInventoryItems(sortItemsByLastScannedAtDesc(readStorage<InventoryCheckItem[]>(INVENTORY_ITEMS_STORAGE_KEY, [])));
-    setUnknownItems(readStorage<UnknownItem[]>(UNKNOWN_ITEMS_STORAGE_KEY, []));
-    setQuantityColumnLabel(
-      readStorage<string>(QUANTITY_LABEL_STORAGE_KEY, DEFAULT_QUANTITY_COLUMN_LABEL) ||
-        DEFAULT_QUANTITY_COLUMN_LABEL,
-    );
     setIsHydrated(true);
     setScanStatus({ type: "info", message: "系統已就緒，請掃描商品 ID" });
 
@@ -332,24 +331,54 @@ export default function InventoryCheckPage() {
     localStorage.setItem(INVENTORY_ITEMS_STORAGE_KEY, JSON.stringify(inventoryItems));
   }, [inventoryItems, isHydrated]);
 
-  useEffect(() => {
-    if (!isHydrated) {
-      return;
-    }
-    localStorage.setItem(UNKNOWN_ITEMS_STORAGE_KEY, JSON.stringify(unknownItems));
-  }, [unknownItems, isHydrated]);
-
-  useEffect(() => {
-    if (!isHydrated) {
-      return;
-    }
-    localStorage.setItem(QUANTITY_LABEL_STORAGE_KEY, quantityColumnLabel);
-  }, [quantityColumnLabel, isHydrated]);
-
   const focusBarcodeInput = () => {
     window.requestAnimationFrame(() => {
       barcodeInputRef.current?.focus();
     });
+  };
+
+  const stopCameraScanner = () => {
+    if (cameraScanTimerRef.current) {
+      clearTimeout(cameraScanTimerRef.current);
+      cameraScanTimerRef.current = null;
+    }
+    if (cameraStreamRef.current) {
+      for (const track of cameraStreamRef.current.getTracks()) {
+        track.stop();
+      }
+      cameraStreamRef.current = null;
+    }
+    setIsCameraReady(false);
+    setIsCameraScannerOpen(false);
+  };
+
+  const startCameraScanner = async () => {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setScanStatus({ type: "error", message: "此裝置不支援相機掃碼" });
+      return;
+    }
+
+    setIsCameraScannerOpen(true);
+    setScanStatus({ type: "info", message: "正在啟動手機相機..." });
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "environment" } },
+        audio: false,
+      });
+      cameraStreamRef.current = stream;
+
+      const video = cameraVideoRef.current;
+      if (video) {
+        video.srcObject = stream;
+        await video.play();
+      }
+      setIsCameraReady(true);
+      setScanStatus({ type: "info", message: "相機已啟動，請將條碼置於畫面中央" });
+    } catch {
+      stopCameraScanner();
+      setScanStatus({ type: "error", message: "無法啟動相機，請確認相機權限已開啟" });
+    }
   };
 
   const updateInventoryItem = (
@@ -393,29 +422,10 @@ export default function InventoryCheckPage() {
       return;
     }
 
-    if (barcodeTestMode) {
-      setScanStatus({
-        type: "info",
-        message: `條碼槍測試成功，掃描內容：${productId}`,
-      });
-      setBarcodeInput("");
-      focusBarcodeInput();
-      return;
-    }
-
     const product = productMap.get(productId);
     const now = new Date().toISOString();
 
     if (!product) {
-      setUnknownItems((prevItems) => [
-        {
-          id: createUnknownId(),
-          productId,
-          scannedAt: now,
-          note: "",
-        },
-        ...prevItems,
-      ]);
       setScanStatus({ type: "error", message: `查無商品 ID：${productId}` });
       setBarcodeInput("");
       focusBarcodeInput();
@@ -430,12 +440,13 @@ export default function InventoryCheckPage() {
       if (existingIndex >= 0) {
         const nextItems = [...prevItems];
         const existingItem = nextItems[existingIndex];
-        const quantity = existingItem.quantity + 1;
+        const quantity = (existingItem.quantity ?? 0) + 1;
         currentQuantity = quantity;
         nextItems[existingIndex] = {
           ...existingItem,
           quantity,
           inventoryStatus: "已盤點",
+          inventoryDate: existingItem.inventoryDate || now.slice(0, 10),
           lastScannedAt: now,
         };
         return sortItemsByLastScannedAtDesc(nextItems);
@@ -450,7 +461,7 @@ export default function InventoryCheckPage() {
         quantity: 1,
         inboundConfirmStatus: "未確認",
         note: "",
-        inventoryDate: inventoryDate || new Date().toISOString().slice(0, 10),
+        inventoryDate: inventoryDate || now.slice(0, 10),
         firstScannedAt: now,
         lastScannedAt: now,
       };
@@ -496,7 +507,77 @@ export default function InventoryCheckPage() {
         clearTimeout(autoScanTimeoutRef.current);
       }
     };
-  }, [barcodeInput, isHydrated]);
+  }, [barcodeInput, isHydrated, processBarcode]);
+
+  useEffect(() => {
+    if (!isCameraScannerOpen || !isCameraReady) {
+      return;
+    }
+
+    const win = window as Window & {
+      BarcodeDetector?: BarcodeDetectorConstructor;
+    };
+    const Detector = win.BarcodeDetector;
+
+    if (!Detector) {
+      setScanStatus({ type: "error", message: "此瀏覽器不支援原生條碼掃描，請改用 Chrome" });
+      return;
+    }
+
+    const detector = new Detector({
+      formats: ["code_128", "ean_13", "ean_8", "upc_a", "upc_e", "qr_code"],
+    });
+
+    const scanFrame = async () => {
+      const video = cameraVideoRef.current;
+      if (!video || video.readyState < 2) {
+        cameraScanTimerRef.current = setTimeout(scanFrame, 200);
+        return;
+      }
+
+      try {
+        const results = await detector.detect(video);
+        const code = results[0]?.rawValue?.trim();
+        if (code) {
+          const now = Date.now();
+          const last = lastCameraProcessedRef.current;
+          if (!last || last.code !== code || now - last.time > 1200) {
+            lastCameraProcessedRef.current = { code, time: now };
+            processBarcode(code);
+          }
+        }
+      } catch {
+        // Keep scanning even if a frame fails.
+      }
+
+      cameraScanTimerRef.current = setTimeout(scanFrame, 180);
+    };
+
+    cameraScanTimerRef.current = setTimeout(scanFrame, 180);
+
+    return () => {
+      if (cameraScanTimerRef.current) {
+        clearTimeout(cameraScanTimerRef.current);
+        cameraScanTimerRef.current = null;
+      }
+    };
+  }, [isCameraScannerOpen, isCameraReady]);
+
+  useEffect(() => {
+    return () => {
+      if (autoScanTimeoutRef.current) {
+        clearTimeout(autoScanTimeoutRef.current);
+      }
+      if (cameraScanTimerRef.current) {
+        clearTimeout(cameraScanTimerRef.current);
+      }
+      if (cameraStreamRef.current) {
+        for (const track of cameraStreamRef.current.getTracks()) {
+          track.stop();
+        }
+      }
+    };
+  }, []);
 
   const handleProductFileImport = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -554,9 +635,23 @@ export default function InventoryCheckPage() {
         return;
       }
       setProducts(importedProducts);
-      if (!inventoryDate) {
-        setInventoryDate(inferDateFromSheetName(targetSheet));
-      }
+      const inferredDate = inventoryDate || inferDateFromSheetName(targetSheet);
+      setInventoryDate(inferredDate);
+      setInventoryItems(
+        importedProducts.map((product) => ({
+          inventoryStatus: "待盤點",
+          productId: product.productId,
+          itemName: product.itemName,
+          color: product.color,
+          size: product.size,
+          quantity: null,
+          inboundConfirmStatus: "未確認",
+          note: "",
+          inventoryDate: "",
+          firstScannedAt: "",
+          lastScannedAt: "",
+        })),
+      );
       setScanStatus({ type: "success", message: `已載入 ${targetSheet}，共 ${importedProducts.length} 筆` });
       focusBarcodeInput();
     } catch (error) {
@@ -572,10 +667,10 @@ export default function InventoryCheckPage() {
       庫存盤點狀態: item.inventoryStatus,
       "商品 ID": item.productId,
       商品名: item.itemName,
-      盤點日期: item.inventoryDate || "-",
+      盤點日期: item.inventoryDate || "",
       顏色: item.color,
       尺寸: item.size,
-      [effectiveQuantityColumnLabel]: item.quantity,
+      [QUANTITY_COLUMN_LABEL]: item.quantity ?? "",
       入庫確認狀態: item.inboundConfirmStatus,
       備註: item.note,
       首次掃描時間: formatDateTime(item.firstScannedAt),
@@ -613,7 +708,7 @@ export default function InventoryCheckPage() {
       "盤點日期",
       "顏色",
       "尺寸",
-      effectiveQuantityColumnLabel,
+      QUANTITY_COLUMN_LABEL,
       "入庫確認狀態",
       "備註",
       "首次掃描時間",
@@ -661,7 +756,6 @@ export default function InventoryCheckPage() {
     }
 
     setInventoryItems([]);
-    setUnknownItems([]);
     setScanStatus({ type: "info", message: "已清空本次盤點資料" });
     focusBarcodeInput();
   };
@@ -699,9 +793,18 @@ export default function InventoryCheckPage() {
 
       <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
         <form className="space-y-3" onSubmit={handleBarcodeSubmit}>
-          <label className="block text-sm font-medium text-slate-700" htmlFor="barcode-input">
-            條碼掃描（商品 ID）
-          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="block text-sm font-medium text-slate-700" htmlFor="barcode-input">
+              條碼掃描（商品 ID）
+            </label>
+            <button
+              type="button"
+              className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-100"
+              onClick={startCameraScanner}
+            >
+              手機開啟掃碼
+            </button>
+          </div>
           <input
             id="barcode-input"
             ref={barcodeInputRef}
@@ -717,19 +820,6 @@ export default function InventoryCheckPage() {
             {scanStatus.message}
           </p>
         </form>
-      </section>
-
-      <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
-        <label className="block text-sm font-medium text-slate-700" htmlFor="quantity-label-input">
-          數量欄位名稱
-        </label>
-        <input
-          id="quantity-label-input"
-          value={quantityColumnLabel}
-          onChange={(event) => setQuantityColumnLabel(event.target.value)}
-          className="mt-2 w-full max-w-sm rounded-md border border-slate-300 px-3 py-2 text-sm outline-none transition focus:border-slate-500"
-          placeholder={DEFAULT_QUANTITY_COLUMN_LABEL}
-        />
       </section>
 
       <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
@@ -788,25 +878,6 @@ export default function InventoryCheckPage() {
           </button>
           <button
             type="button"
-            className={`rounded-md px-3 py-2 text-sm font-medium transition ${
-              barcodeTestMode
-                ? "bg-amber-500 text-white hover:bg-amber-600"
-                : "border border-slate-300 text-slate-700 hover:bg-slate-100"
-            }`}
-            onClick={() => {
-              const nextMode = !barcodeTestMode;
-              setBarcodeTestMode(nextMode);
-              setScanStatus({
-                type: "info",
-                message: nextMode ? "條碼槍測試模式已開啟" : "條碼槍測試模式已關閉",
-              });
-              focusBarcodeInput();
-            }}
-          >
-            {barcodeTestMode ? "關閉條碼槍測試" : "條碼槍測試"}
-          </button>
-          <button
-            type="button"
             className="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-100"
             onClick={handleExportCsv}
           >
@@ -848,7 +919,7 @@ export default function InventoryCheckPage() {
                 <th className="px-2 py-2 font-medium text-slate-700">盤點日期</th>
                 <th className="px-2 py-2 font-medium text-slate-700">顏色</th>
                 <th className="px-2 py-2 font-medium text-slate-700">尺寸</th>
-                <th className="px-2 py-2 font-medium text-slate-700">{effectiveQuantityColumnLabel}</th>
+                <th className="px-2 py-2 font-medium text-slate-700">{QUANTITY_COLUMN_LABEL}</th>
                 <th className="px-2 py-2 font-medium text-slate-700">入庫確認狀態</th>
                 <th className="px-2 py-2 font-medium text-slate-700">備註</th>
                 <th className="px-2 py-2 font-medium text-slate-700">盤點時間</th>
@@ -856,14 +927,14 @@ export default function InventoryCheckPage() {
               </tr>
             </thead>
             <tbody>
-              {inventoryItems.length === 0 ? (
+              {displayInventoryItems.length === 0 ? (
                 <tr>
                   <td colSpan={11} className="px-2 py-6 text-center text-slate-500">
                     尚無盤點資料
                   </td>
                 </tr>
               ) : (
-                inventoryItems.map((item) => (
+                displayInventoryItems.map((item) => (
                   <tr key={item.productId} className="border-b border-slate-100 align-top">
                     <td className="px-2 py-2">
                       <select
@@ -886,7 +957,19 @@ export default function InventoryCheckPage() {
                     </td>
                     <td className="px-2 py-2 font-mono">{item.productId}</td>
                     <td className="px-2 py-2">{item.itemName || "-"}</td>
-                    <td className="px-2 py-2 whitespace-nowrap">{item.inventoryDate || "-"}</td>
+                    <td className="px-2 py-2">
+                      <input
+                        type="date"
+                        className="w-40 rounded-md border border-slate-300 px-2 py-1"
+                        value={item.inventoryDate}
+                        onChange={(event) => {
+                          updateInventoryItem(item.productId, (currentItem) => ({
+                            ...currentItem,
+                            inventoryDate: event.target.value,
+                          }));
+                        }}
+                      />
+                    </td>
                     <td className="px-2 py-2">{item.color || "-"}</td>
                     <td className="px-2 py-2">{item.size || "-"}</td>
                     <td className="px-2 py-2">
@@ -895,10 +978,18 @@ export default function InventoryCheckPage() {
                         min={0}
                         step={1}
                         className="w-24 rounded-md border border-slate-300 px-2 py-1"
-                        value={item.quantity}
+                        value={item.quantity ?? ""}
                         onChange={(event) => {
-                          const parsed = Number(event.target.value);
-                          const nextQuantity = Number.isFinite(parsed) ? Math.max(0, Math.trunc(parsed)) : 0;
+                          const rawValue = event.target.value.trim();
+                          if (!rawValue) {
+                            updateInventoryItem(item.productId, (currentItem) => ({
+                              ...currentItem,
+                              quantity: null,
+                            }));
+                            return;
+                          }
+                          const parsed = Number(rawValue);
+                          const nextQuantity = Number.isFinite(parsed) ? Math.max(0, Math.trunc(parsed)) : null;
                           updateInventoryItem(item.productId, (currentItem) => ({
                             ...currentItem,
                             quantity: nextQuantity,
@@ -948,7 +1039,7 @@ export default function InventoryCheckPage() {
                               item.productId,
                               (currentItem) => ({
                                 ...currentItem,
-                                quantity: currentItem.quantity + 1,
+                                quantity: (currentItem.quantity ?? 0) + 1,
                               }),
                               { reorderByLastScanned: true },
                             )
@@ -964,7 +1055,7 @@ export default function InventoryCheckPage() {
                               item.productId,
                               (currentItem) => ({
                                 ...currentItem,
-                                quantity: Math.max(0, currentItem.quantity - 1),
+                                quantity: Math.max(0, (currentItem.quantity ?? 0) - 1),
                               }),
                               { reorderByLastScanned: true },
                             )
@@ -988,6 +1079,33 @@ export default function InventoryCheckPage() {
           </table>
         </div>
       </section>
+
+      {isCameraScannerOpen ? (
+        <section className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="w-full max-w-md rounded-lg bg-white p-4 shadow-xl">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-base font-semibold">手機掃碼中</h2>
+              <button
+                type="button"
+                className="rounded-md border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-100"
+                onClick={stopCameraScanner}
+              >
+                關閉
+              </button>
+            </div>
+            <video
+              ref={cameraVideoRef}
+              className="h-72 w-full rounded-md bg-black object-cover"
+              playsInline
+              muted
+              autoPlay
+            />
+            <p className="mt-3 text-sm text-slate-600">
+              將條碼置中即可自動入庫，無需按 Enter。
+            </p>
+          </div>
+        </section>
+      ) : null}
     </main>
   );
 }
