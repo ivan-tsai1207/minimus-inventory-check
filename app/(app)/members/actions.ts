@@ -9,6 +9,14 @@ async function getSupabase() {
   return createClient();
 }
 
+// 沒有 email 時自動產生內部用的假 email
+function makeInternalEmail(name: string): string {
+  const slug = name.trim().toLowerCase().replace(/\s+/g, ".").replace(/[^a-z0-9.]/g, "");
+  const rand = Math.random().toString(36).slice(2, 7);
+  return `${slug}.${rand}@minimus.internal`;
+}
+
+
 export async function getMembers() {
   const supabase = await getSupabase();
   const { data } = await supabase
@@ -18,32 +26,48 @@ export async function getMembers() {
   return data ?? [];
 }
 
-export async function addMember(name: string, email: string, role: UserRole) {
+export async function addMember(name: string, email: string, role: UserRole, password?: string) {
   const supabase = await getSupabase();
   const admin = createAdminClient();
 
-  // 1. 用 Admin API 發送邀請信，Supabase Auth 會自動建立帳號
-  const { data: inviteData, error: inviteError } = await admin.auth.admin.inviteUserByEmail(email, {
-    data: { name, role },
-  });
+  // 若沒有填 email，產生內部用假 email
+  const authEmail = email.trim() || makeInternalEmail(name);
+  const hasRealEmail = !!email.trim();
 
-  if (inviteError) {
-    // 如果 email 已存在 Auth，直接繼續（只更新 members 表）
-    if (!inviteError.message.includes("already been registered")) {
+  let authUserId: string | undefined;
+
+  if (hasRealEmail) {
+    // 有真實 email → 發送邀請信
+    const { data: inviteData, error: inviteError } = await admin.auth.admin.inviteUserByEmail(authEmail, {
+      data: { name, role },
+    });
+    if (inviteError && !inviteError.message.includes("already been registered")) {
       throw new Error(`無法發送邀請：${inviteError.message}`);
     }
+    authUserId = inviteData?.user?.id;
+  } else {
+    // 沒有 email → 直接建立帳號（需要管理員提供初始密碼）
+    if (!password) throw new Error("沒有 Email 的帳號必須設定初始密碼。");
+    const { data: createData, error: createError } = await admin.auth.admin.createUser({
+      email: authEmail,
+      password,
+      email_confirm: true,
+      user_metadata: { name, role },
+    });
+    if (createError) throw new Error(`建立帳號失敗：${createError.message}`);
+    authUserId = createData?.user?.id;
   }
 
-  // 2. 寫入 members 表
-  const { error } = await supabase
-    .from("members")
-    .insert({ name, email, role, status: "invited" });
+  // 寫入 members 表（email 欄位存真實 email 或空字串）
+  const { error } = await supabase.from("members").insert({
+    name,
+    email: email.trim() || authEmail, // 存假 email 供後續查詢 auth 用
+    role,
+    status: hasRealEmail ? "invited" : "active",
+  });
 
   if (error) {
-    // 如果 members 表插入失敗，撤銷剛建立的 Auth 帳號
-    if (inviteData?.user?.id) {
-      await admin.auth.admin.deleteUser(inviteData.user.id);
-    }
+    if (authUserId) await admin.auth.admin.deleteUser(authUserId);
     throw new Error(`新增失敗：${error.message}`);
   }
 
@@ -63,27 +87,39 @@ export async function toggleMemberStatus(id: string, currentStatus: string) {
   revalidatePath("/members");
 }
 
+export async function resetMemberPassword(id: string, newPassword: string) {
+  const supabase = await getSupabase();
+  const admin = createAdminClient();
+
+  if (newPassword.length < 8) throw new Error("密碼至少需要 8 個字元。");
+
+  const { data: member } = await supabase
+    .from("members").select("email").eq("id", id).single();
+  if (!member?.email) throw new Error("找不到此成員。");
+
+  const { data: users } = await admin.auth.admin.listUsers();
+  const authUser = users?.users.find((u) => u.email === member.email);
+  if (!authUser) throw new Error("此成員的登入帳號不存在，請重新新增。");
+
+  const { error } = await admin.auth.admin.updateUserById(authUser.id, { password: newPassword });
+  if (error) throw new Error(`重設失敗：${error.message}`);
+
+  revalidatePath("/members");
+}
+
 export async function deleteMember(id: string) {
   const supabase = await getSupabase();
   const admin = createAdminClient();
 
-  // 取得 email，以便從 Auth 刪除
   const { data: member } = await supabase
-    .from("members")
-    .select("email")
-    .eq("id", id)
-    .single();
+    .from("members").select("email").eq("id", id).single();
 
-  // 從 members 表刪除
   await supabase.from("members").delete().eq("id", id);
 
-  // 同步從 Supabase Auth 刪除（找出 auth user id 再刪）
   if (member?.email) {
     const { data: users } = await admin.auth.admin.listUsers();
     const authUser = users?.users.find((u) => u.email === member.email);
-    if (authUser) {
-      await admin.auth.admin.deleteUser(authUser.id);
-    }
+    if (authUser) await admin.auth.admin.deleteUser(authUser.id);
   }
 
   revalidatePath("/members");
