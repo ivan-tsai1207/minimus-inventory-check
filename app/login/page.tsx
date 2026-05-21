@@ -2,11 +2,13 @@
 
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
+import { lookupEmailByUsername } from "./actions";
 
 export default function LoginPage() {
   const router = useRouter();
-  const [email, setEmail] = useState("");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -15,14 +17,35 @@ export default function LoginPage() {
     e.preventDefault();
     setError("");
     setLoading(true);
-    const supabase = createClient();
-    const { error: authError } = await supabase.auth.signInWithPassword({ email, password });
-    setLoading(false);
-    if (authError) {
-      setError("帳號或密碼錯誤，請重試。");
-      return;
+
+    try {
+      let email = identifier.trim();
+
+      // 如果不含 @ 就當作帳號名稱，查出對應 email
+      if (!email.includes("@")) {
+        const found = await lookupEmailByUsername(email);
+        if (!found) {
+          setError("找不到此帳號，請確認帳號名稱是否正確。");
+          setLoading(false);
+          return;
+        }
+        email = found;
+      }
+
+      const supabase = createClient();
+      const { error: authError } = await supabase.auth.signInWithPassword({ email, password });
+
+      if (authError) {
+        setError("帳號或密碼錯誤，請重試。");
+        setLoading(false);
+        return;
+      }
+
+      router.replace("/inventory");
+    } catch {
+      setError("登入時發生錯誤，請稍後再試。");
+      setLoading(false);
     }
-    router.replace("/inventory");
   }
 
   return (
@@ -35,55 +58,40 @@ export default function LoginPage() {
       padding: "24px",
     }}>
       <div style={{ width: "100%", maxWidth: 380 }}>
-        {/* Logo / Brand */}
+        {/* Brand */}
         <div style={{ textAlign: "center", marginBottom: 32 }}>
           <div style={{
             fontFamily: "var(--font-mono)",
-            fontSize: 11,
-            letterSpacing: "0.18em",
-            textTransform: "uppercase",
-            color: "var(--ink-4)",
-            marginBottom: 8,
+            fontSize: 11, letterSpacing: "0.18em",
+            textTransform: "uppercase", color: "var(--ink-4)", marginBottom: 8,
           }}>
             MINIMUS
           </div>
-          <h1 style={{
-            fontSize: 22,
-            fontWeight: 600,
-            color: "var(--ink)",
-            margin: 0,
-          }}>
+          <h1 style={{ fontSize: 22, fontWeight: 600, color: "var(--ink)", margin: 0 }}>
             庫存管理系統
           </h1>
-          <p style={{
-            marginTop: 8,
-            fontSize: 13,
-            color: "var(--ink-3)",
-          }}>
-            請使用您的帳號登入
+          <p style={{ marginTop: 8, fontSize: 13, color: "var(--ink-3)" }}>
+            請輸入帳號與密碼登入
           </p>
         </div>
 
         {/* Card */}
         <div style={{
-          background: "var(--surface)",
-          border: "1px solid var(--border)",
-          borderRadius: "var(--r-3)",
-          padding: "28px 24px",
-          boxShadow: "var(--shadow-2)",
+          background: "var(--surface)", border: "1px solid var(--border)",
+          borderRadius: "var(--r-3)", padding: "28px 24px", boxShadow: "var(--shadow-2)",
         }}>
           <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             <div>
-              <label className="field-label" htmlFor="email">電子信箱</label>
+              <label className="field-label" htmlFor="identifier">帳號 / Email</label>
               <input
-                id="email"
-                type="email"
+                id="identifier"
+                type="text"
                 className="input input--lg"
-                placeholder="your@email.com"
+                placeholder="帳號名稱或 Email"
                 autoFocus
-                autoComplete="email"
-                value={email}
-                onChange={(e) => { setEmail(e.target.value); setError(""); }}
+                autoComplete="username"
+                value={identifier}
+                onChange={(e) => { setIdentifier(e.target.value); setError(""); }}
                 required
               />
             </div>
@@ -104,13 +112,9 @@ export default function LoginPage() {
 
             {error && (
               <p style={{
-                fontSize: 13,
-                color: "var(--danger-ink)",
-                background: "var(--danger-bg)",
-                border: "1px solid var(--danger-border)",
-                borderRadius: "var(--r-2)",
-                padding: "8px 12px",
-                margin: 0,
+                fontSize: 13, color: "var(--danger-ink)",
+                background: "var(--danger-bg)", border: "1px solid var(--danger-border)",
+                borderRadius: "var(--r-2)", padding: "8px 12px", margin: 0,
               }}>
                 {error}
               </p>
@@ -125,6 +129,16 @@ export default function LoginPage() {
               {loading ? "登入中…" : "登入"}
             </button>
           </form>
+        </div>
+
+        {/* Forgot password */}
+        <div style={{ textAlign: "center", marginTop: 16 }}>
+          <Link
+            href="/forgot-password"
+            style={{ fontSize: 13, color: "var(--ink-3)", textDecoration: "none" }}
+          >
+            忘記密碼？
+          </Link>
         </div>
       </div>
     </main>
