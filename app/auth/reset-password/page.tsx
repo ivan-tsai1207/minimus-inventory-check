@@ -26,17 +26,19 @@ export default function ResetPasswordPage() {
     }
 
     setStatus("loading");
-    const supabase = createClient();
-    const { error } = await supabase.auth.updateUser({ password });
-
-    if (error) {
-      setErrorMsg("重設失敗，連結可能已過期，請重新申請。");
+    try {
+      const { error } = await createClient().auth.updateUser({ password });
+      if (error) {
+        setErrorMsg("重設失敗，連結可能已過期，請重新申請。");
+        setStatus("error");
+        return;
+      }
+      setStatus("done");
+      router.replace("/inventory");
+    } catch {
+      setErrorMsg("暫時無法確認密碼是否已更新，請檢查網路後再試。");
       setStatus("error");
-      return;
     }
-
-    setStatus("done");
-    router.replace("/inventory");
   }
 
   return (

@@ -169,7 +169,6 @@ export function CountRows({
               </small>
             )}
             {r.note && <p className="stock-note">備註 · {r.note}</p>}
-            {(r.counted || r.last_edited_at) && <RowLog id={r.id} />}
             {onEdit && (
               <button
                 className="stock-edit"
@@ -179,6 +178,7 @@ export function CountRows({
                 {pendingReview(r) ? "核對商品" : "修改數量或備註"}
               </button>
             )}
+            {(r.counted || r.last_edited_at) && <RowLog id={r.id} />}
           </li>
         ))}
       </ul>

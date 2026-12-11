@@ -262,7 +262,31 @@ try {
     "reload recovers a lost acknowledgement without scanning twice",
   );
   await page.getByRole("button", { name: "確認為零" }).click();
+  const beforeZero = inventoryRequests.length;
+  await page.route(
+    "**/api/workspace/inventory",
+    async (route) => {
+      const body = route.request().postDataJSON();
+      assert.equal(body.action, "set");
+      assert.equal(body.returnSnapshot, true);
+      const committed = await route.fetch();
+      assert.equal(committed.status(), 200);
+      await route.fulfill({
+        status: 503,
+        json: { error: "暫時無法讀回儲存結果" },
+      });
+    },
+    { times: 1 },
+  );
   await page.getByRole("button", { name: "儲存 0 件" }).click();
+  await page.getByText(/有 1 筆操作等待核對/).waitFor();
+  await page.getByRole("button", { name: "重新核對並繼續" }).click();
+  await page.getByRole("button", { name: "完成盤點", exact: true }).waitFor();
+  assert.deepEqual(
+    inventoryRequests.slice(beforeZero),
+    ["POST", "GET:receipt"],
+    "a 503 after commit recovers the saved zero without resubmitting it",
+  );
   await page.getByRole("button", { name: "完成盤點", exact: true }).click();
   await page.getByRole("button", { name: "確認完成", exact: true }).click();
   await page.getByText("盤點已完成，可在盤點紀錄查看。").waitFor();
