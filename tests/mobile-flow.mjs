@@ -8,13 +8,34 @@ import { chromium, webkit, devices } from "playwright-core";
 import { localApp } from "./local-app.mjs";
 const xlsx = createRequire(import.meta.url)("xlsx");
 const photoSku = "000012345678901234";
+// A portrait WebP, like a full-length photo of trousers.
 const photoBase64 =
-  "UklGRiwAAABXRUJQVlA4ICAAAAAwAQCdASoIAAgAAUAmJQAAgAAA/vgjP/9feUOxJgAAAA==";
+  "UklGRlIAAABXRUJQVlA4IEYAAACwBACdASowAMAAPm02mUmkIyKhIOgAgA2JaQAACB1V8vcae8m+nTp06dOnTo4AAP7p7PpvX/8W/Bv6FKTIpU3FAAAAAAAA";
 const photoVersion = createHash("sha256")
   .update(Buffer.from(photoBase64, "base64"))
   .digest("hex");
 const app = await localApp(),
   macChrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+async function checkThumbnail(button) {
+  await button.scrollIntoViewIfNeeded();
+  const bounds = await button.locator("img").evaluate(async (image) => {
+    await image.decode();
+    const box = image.getBoundingClientRect();
+    const frame = image.closest("button").getBoundingClientRect();
+    return {
+      portrait: image.naturalHeight > image.naturalWidth,
+      fit: getComputedStyle(image).objectFit,
+      contained:
+        box.width > 0 &&
+        box.height > 0 &&
+        box.left >= frame.left &&
+        box.right <= frame.right &&
+        box.top >= frame.top &&
+        box.bottom <= frame.bottom,
+    };
+  });
+  assert.deepEqual(bounds, { portrait: true, fit: "contain", contained: true });
+}
 let browser;
 try {
   browser =
@@ -260,6 +281,7 @@ try {
     await page.locator(".stock-row").last().locator("img").count(),
     0,
   );
+  await checkThumbnail(photoButton);
   await photoButton.click();
   await photoDialog
     .getByRole("img", { name: "測試外套 正面照" })
@@ -337,10 +359,11 @@ try {
       path: join(process.env.TEST_SCREEN_DIR, "scan.png"),
     });
   }
-  await page
+  const recentPhoto = page
     .locator(".recent")
-    .getByRole("button", { name: /查看商品照片/ })
-    .click();
+    .getByRole("button", { name: /查看商品照片/ });
+  await checkThumbnail(recentPhoto);
+  await recentPhoto.click();
   await photoDialog.getByRole("img").evaluate((image) => image.decode());
   const beforePhoto = inventoryRequests.length;
   await page.evaluate(() => {
