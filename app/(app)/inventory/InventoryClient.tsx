@@ -10,6 +10,7 @@ import ImportList from "../components/ImportList";
 import SaveState from "../components/SaveState";
 import { CountRows, ExportCount, ProductTitle } from "../components/CountRows";
 import { EditRow, Unknown } from "./Editors";
+import { ProductPhotoDialog } from "../components/ProductPhoto";
 
 export default function InventoryClient({
   initial,
@@ -28,6 +29,7 @@ export default function InventoryClient({
     [unknown, setUnknown] = useState("");
   const [edit, setEdit] = useState<CountRow | null>(null),
     [closing, setClosing] = useState<"finish" | "cancel" | null>(null);
+  const [photoRowId, setPhotoRowId] = useState<string | null>(null);
   const [notice, setNotice] = useState(""),
     editRef = useRef<HTMLDivElement>(null);
   const rows = s?.rows || [],
@@ -36,6 +38,9 @@ export default function InventoryClient({
   const diff = rows.filter((r) => (difference(r) ?? 0) !== 0).length,
     last = rows.find((r) => r.id === recent);
   const currentEdit = edit && rows.find((row) => row.id === edit.id);
+  const photoRow =
+    photoRowId &&
+    rows.find((row) => row.id === photoRowId && row.photo_version);
   const canFinish = rows.length > 0 && counted === rows.length && review === 0;
   useEffect(() => {
     setCamera(false);
@@ -43,6 +48,7 @@ export default function InventoryClient({
     setUnknown("");
     setEdit(null);
     setClosing(null);
+    setPhotoRowId(null);
   }, [s?.id]);
   function editItem(row: CountRow) {
     setEdit(row);
@@ -52,7 +58,7 @@ export default function InventoryClient({
     );
   }
   function scan(code: string) {
-    if (!s || unknown || edit || ws.paused) return;
+    if (!s || unknown || edit || photoRow || ws.paused) return;
     const row = rows.find(
       (r) => r.product_id === code || r.codes.includes(code),
     );
@@ -163,14 +169,18 @@ export default function InventoryClient({
           )}
           {camera && (
             <Camera
-              paused={ws.paused || !!unknown || !!edit}
+              paused={ws.paused || !!unknown || !!edit || !!photoRow}
               onCode={scan}
               onClose={() => setCamera(false)}
             >
               {last && (
                 <div className="recent">
                   <span>最近辨識</span>
-                  <ProductTitle row={last} />
+                  <ProductTitle
+                    row={last}
+                    eager
+                    onPhotoOpen={(row) => setPhotoRowId(row.id)}
+                  />
                   <strong>
                     {last.counted
                       ? "已儲存 " + last.qty + " 件"
@@ -232,6 +242,7 @@ export default function InventoryClient({
                 rows={rows}
                 sourceMapping={s.source_mapping}
                 onEdit={role === "viewer" ? undefined : editItem}
+                onPhotoOpen={(row) => setPhotoRowId(row.id)}
                 locked={ws.locked || !!unknown}
               />
               <details className="panel">
@@ -277,6 +288,13 @@ export default function InventoryClient({
             </section>
           )}
         </>
+      )}
+      {photoRow && (
+        <ProductPhotoDialog
+          key={photoRow.product_id + ":" + photoRow.photo_version}
+          row={photoRow}
+          onClose={() => setPhotoRowId(null)}
+        />
       )}
     </main>
   );

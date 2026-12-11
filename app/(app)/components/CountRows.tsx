@@ -12,6 +12,7 @@ import {
 import type { Count, CountRow } from "@/lib/warehouse/model";
 import { countTables, saveWorkbook } from "@/lib/warehouse/export";
 import RowLog from "./RowLog";
+import { ProductPhotoButton } from "./ProductPhoto";
 export function ExportCount({
   s,
   disabled = false,
@@ -50,14 +51,36 @@ export function ExportCount({
     </>
   );
 }
-export function ProductTitle({ row }: { row: CountRow }) {
-  return (
-    <div className="product-heading">
+export function ProductTitle({
+  row,
+  onPhotoOpen,
+  eager = false,
+}: {
+  row: CountRow;
+  onPhotoOpen?: (row: CountRow) => void;
+  eager?: boolean;
+}) {
+  const label = (
+    <>
       <strong>{row.product_name}</strong>
       <div>
         {row.color || "顏色未提供"} ／ {row.size || "尺寸未提供"}
       </div>
       <small className="mono">{row.product_id}</small>
+    </>
+  );
+  if (!onPhotoOpen || !row.photo_version) {
+    return <div className="product-heading">{label}</div>;
+  }
+  return (
+    <div className="product-heading with-photo">
+      <ProductPhotoButton
+        key={row.product_id + ":" + row.photo_version}
+        row={row}
+        eager={eager}
+        onOpen={() => onPhotoOpen(row)}
+      />
+      <div>{label}</div>
     </div>
   );
 }
@@ -65,11 +88,13 @@ export function CountRows({
   rows,
   sourceMapping,
   onEdit,
+  onPhotoOpen,
   locked = false,
 }: {
   rows: CountRow[];
   sourceMapping: Count["source_mapping"];
   onEdit?: (r: CountRow) => void;
+  onPhotoOpen?: (r: CountRow) => void;
   locked?: boolean;
 }) {
   const [query, setQuery] = useState(""),
@@ -134,7 +159,7 @@ export function CountRows({
       >
         {filtered.slice(0, limit).map((r) => (
           <li key={r.id} className="stock-row">
-            <ProductTitle row={r} />
+            <ProductTitle row={r} onPhotoOpen={onPhotoOpen} />
             <span
               className={
                 "tag stock-status " +

@@ -128,6 +128,16 @@ export async function localApp({
             await result("select warehouse_snapshot($1) v", [body.p_id || null])
           )[0].v,
         );
+      if (path === "/rest/v1/rpc/read_product_photo")
+        return answer(
+          (
+            await result("select read_product_photo($1,$2,$3) v", [
+              body.p_sku,
+              body.p_version,
+              body.p_metadata_only ?? false,
+            ])
+          )[0].v,
+        );
       if (path === "/rest/v1/rpc/activity_snapshot")
         return answer(
           (

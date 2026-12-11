@@ -349,6 +349,61 @@
 .work .product-heading {
   min-width: 0;
 }
+.work .product-heading.with-photo {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+}
+.work .product-photo-button {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 60px;
+  padding: 0;
+  overflow: hidden;
+  background: white;
+}
+.work .recent .product-photo-button {
+  width: 76px;
+  height: 84px;
+}
+.work .product-photo-button img,
+.work .product-photo-dialog img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.work .product-photo-dialog {
+  width: min(560px, calc(100% - 28px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 16px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.work .product-photo-dialog::backdrop {
+  background: rgb(16 26 20 / 68%);
+}
+.work .product-photo-dialog .bar {
+  flex-wrap: nowrap;
+  align-items: start;
+  margin-bottom: 12px;
+}
+.work .product-photo-dialog button {
+  flex-shrink: 0;
+}
+.work .product-photo-dialog img {
+  height: min(60dvh, 490px);
+  background: white;
+}
+.work .product-photo-dialog p {
+  margin-block: 12px 0;
+}
 .product-heading div {
   font-size: 15px;
 }

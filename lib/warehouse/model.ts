@@ -5,6 +5,7 @@ export type CountRow = Omit<InventoryRow, "expected_qty"> & {
   counted: boolean;
   version: number;
   codes: string[];
+  photo_version?: string | null;
 };
 export type Count = {
   id: string;

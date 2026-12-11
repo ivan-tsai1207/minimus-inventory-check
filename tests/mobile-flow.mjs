@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { existsSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
@@ -6,6 +7,12 @@ import { join } from "node:path";
 import { chromium, webkit, devices } from "playwright-core";
 import { localApp } from "./local-app.mjs";
 const xlsx = createRequire(import.meta.url)("xlsx");
+const photoSku = "000012345678901234";
+const photoBase64 =
+  "UklGRiwAAABXRUJQVlA4ICAAAAAwAQCdASoIAAgAAUAmJQAAgAAA/vgjP/9feUOxJgAAAA==";
+const photoVersion = createHash("sha256")
+  .update(Buffer.from(photoBase64, "base64"))
+  .digest("hex");
 const app = await localApp(),
   macChrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 let browser;
@@ -149,11 +156,14 @@ try {
   }
   await page.goto(app.base + "/login");
   const authEvents = [],
-    inventoryRequests = [];
+    inventoryRequests = [],
+    photoRequests = [];
   page.on("request", (req) => {
     const u = new URL(req.url());
     if (u.pathname.startsWith("/auth/"))
       authEvents.push(req.method() + " " + u.pathname);
+    if (u.pathname === "/api/product-photo")
+      photoRequests.push([u.searchParams.get("sku"), u.searchParams.get("v")]);
     if (u.pathname === "/api/workspace/inventory")
       inventoryRequests.push(
         req.method() + (u.searchParams.has("receipt") ? ":receipt" : ""),
@@ -183,7 +193,7 @@ try {
     throw e;
   }
   const csv =
-    ",,,日本,台灣,,店舗：JPass,店舗：ZENLET\n商品ID,商品名,カラー,サイズ,在庫数,バーコード,棚卸在庫,棚卸在庫\n000012345678901234,測試外套,BK,M,2,5901234123457,0,2\n00002,測試襯衫,WH,L,,,0,";
+    ",,,日本,台灣,,店舗：JPass,店舗：ZENLET\n商品ID,商品名,カラー,サイズ,在庫数,バーコード,棚卸在庫,棚卸在庫\n000012345678901234,測試外套,BK,M,2,5901234123457,0,2\n000012345678901235,測試襯衫,WH,L,,4006381333931,0,";
   await page.locator('input[type="file"]').setInputFiles({
     name: "warehouse.csv",
     mimeType: "text/csv",
@@ -218,6 +228,22 @@ try {
     .getByRole("button", { name: "確認清單並開始盤點", exact: true })
     .click();
   await page.getByText(/有 1 筆操作等待核對/).waitFor();
+  // A deployment can attach photos after the warehouse list has been imported.
+  await app.db.transaction(async (tx) => {
+    await tx.exec("reset role");
+    await tx.query(
+      "select minimus_private.import_product_photos($1::jsonb,$2::jsonb)",
+      [
+        JSON.stringify([
+          { version: photoVersion, mime: "image/webp", base64: photoBase64 },
+        ]),
+        JSON.stringify([
+          { sku: photoSku, version: photoVersion, previous: null },
+        ]),
+      ],
+    );
+    await tx.exec("set role authenticated");
+  });
   await page.unroute("**/api/workspace/inventory", receiptOnlyServer);
   await page.getByRole("button", { name: "重新核對並繼續" }).click();
   await page.getByText("各地參考 · JPass 0 件 ／ ZENLET 2 件").waitFor();
@@ -226,6 +252,20 @@ try {
     ["POST", "GET", "GET:receipt"],
     "retry reads the committed start without resending it",
   );
+  const photoButton = page.getByRole("button", {
+    name: "查看商品照片 · 測試外套 · " + photoSku,
+  });
+  const photoDialog = page.getByRole("dialog", { name: "測試外套" });
+  assert.equal(
+    await page.locator(".stock-row").last().locator("img").count(),
+    0,
+  );
+  await photoButton.click();
+  await photoDialog
+    .getByRole("img", { name: "測試外套 正面照" })
+    .evaluate((image) => image.decode());
+  assert.ok(await photoDialog.getByText(photoSku, { exact: true }).isVisible());
+  await photoDialog.getByRole("button", { name: "關閉照片" }).click();
   await page.evaluate(installCamera);
   await page.evaluate(() => {
     window.testDenyCamera = true;
@@ -297,6 +337,28 @@ try {
       path: join(process.env.TEST_SCREEN_DIR, "scan.png"),
     });
   }
+  await page
+    .locator(".recent")
+    .getByRole("button", { name: /查看商品照片/ })
+    .click();
+  await photoDialog.getByRole("img").evaluate((image) => image.decode());
+  const beforePhoto = inventoryRequests.length;
+  await page.evaluate(() => {
+    window.testTag = "4006381333931";
+  });
+  await page.waitForTimeout(1200);
+  assert.equal(
+    inventoryRequests.length,
+    beforePhoto,
+    "a new tag behind an enlarged photo must not count",
+  );
+  await page.evaluate(() => {
+    window.testTag = "5901234123457";
+  });
+  // Allow the mock's 70 ms video timer to paint the original tag before resuming.
+  await page.waitForTimeout(160);
+  await page.keyboard.press("Escape");
+  await photoDialog.waitFor({ state: "hidden" });
   await page.waitForTimeout(2200);
   assert.ok(await page.getByText("已儲存 1 件", { exact: true }).isVisible());
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
@@ -363,6 +425,13 @@ try {
   await page.getByRole("link", { name: "盤點紀錄", exact: true }).click();
   await page.getByRole("link", { name: "台灣倉庫盤點", exact: true }).click();
   const firstProduct = page.locator(".product-list li").first();
+  assert.equal(
+    await page.getByRole("button", { name: /查看商品照片/ }).count(),
+    0,
+  );
+  assert.ok(photoRequests.length > 0);
+  for (const request of photoRequests)
+    assert.deepEqual(request, [photoSku, photoVersion]);
   await page.getByText("各地參考 · JPass 0 件 ／ ZENLET 未填").waitFor();
   await firstProduct.getByText("查看操作紀錄").click();
   await firstProduct.getByText("掃碼", { exact: true }).first().waitFor();
