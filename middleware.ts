@@ -49,9 +49,9 @@ export async function middleware(request: NextRequest) {
   return supabaseResponse;
 }
 
-// These two workspace endpoints already validate the active member and refresh cookies.
+// Workspace endpoints validate the active member and refresh cookies.
 export const config = {
   matcher: [
-    "/((?!api/workspace/(?:inventory|event)/?$|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!api/workspace/(?:inventory|events?)/?$|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };

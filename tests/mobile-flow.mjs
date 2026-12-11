@@ -399,7 +399,31 @@ try {
   console.log(
     "PASS mobile flow: real EAN decoded from synthetic video, held tag, lost acknowledgement/reload, zero count, history and Excel.",
   );
-  await page.getByRole("link", { name: "本次活動用貨" }).click();
+  await page.getByRole("link", { name: "活動用貨", exact: true }).click();
+  await page.getByRole("button", { name: "新增活動" }).click();
+  await page.getByLabel("活動名稱").fill("春季市集");
+  await page.getByLabel("活動日期").fill("2026-03-15");
+  // Drop the acknowledgement after the DB commits, then reconcile the list receipt.
+  await page.route(
+    "**/api/workspace/events",
+    async (route) => {
+      assert.equal(route.request().method(), "POST");
+      const response = await route.fetch();
+      assert.equal(response.status(), 200);
+      await route.abort();
+    },
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: "建立活動" }).click();
+  await page.getByRole("button", { name: "重新核對並繼續" }).click();
+  const ongoing = page.getByRole("region", { name: "進行中", exact: true });
+  await ongoing.getByRole("link", { name: /春季市集/ }).waitFor();
+  assert.equal(
+    await ongoing.getByRole("link", { name: /春季市集/ }).count(),
+    1,
+  );
+  await ongoing.getByRole("link", { name: /本次活動/ }).click();
+  await page.getByRole("heading", { name: "本次活動", exact: true }).waitFor();
   const list =
     "商品ID,商品名,カラー,サイズ,日本持参,台灣補取,帰還\n000012345678901234,測試外套,BK,M,19,1,2";
   await page.locator('input[type="file"]').setInputFiles({
@@ -439,6 +463,20 @@ try {
   await page.getByLabel("已核對剩餘用貨，確認封存為唯讀紀錄").check();
   await page.getByRole("button", { name: "確認封存活動" }).click();
   await page.getByText("已封存", { exact: true }).waitFor();
+  await page.getByRole("link", { name: "返回活動用貨" }).click();
+  const archived = page.getByRole("region", { name: "已封存", exact: true });
+  await archived.getByRole("link", { name: /本次活動/ }).waitFor();
+  await ongoing.getByRole("link", { name: /春季市集/ }).click();
+  await page.getByRole("heading", { name: "春季市集", exact: true }).waitFor();
+  // The second ledger stays empty after importing, posting returns and archiving the first.
+  assert.equal(await page.getByRole("button", { name: "查看品項" }).count(), 0);
+  const freshEvent = await ctx.request.get(
+    app.base + "/api/workspace/event?eventId=2",
+  );
+  const fresh = (await freshEvent.json()).data;
+  assert.equal(fresh.id, 2);
+  assert.equal(fresh.expected_japan, null);
+  assert.deepEqual(fresh.items, []);
   for (const width of [375, 390, 768]) {
     await page.setViewportSize({ width, height: 800 });
     assert.ok(

@@ -264,6 +264,8 @@ export function ArchiveForm({
     [notes, setNotes] = useState<Record<string, string>>({});
   const pending = event.items.filter(needsResolution),
     japan = event.items.reduce((n, i) => n + i.japan, 0);
+  const explainDifference =
+    event.expected_japan !== null && japan !== event.expected_japan;
   return (
     <details className="panel">
       <summary>活動結案與封存</summary>
@@ -279,7 +281,8 @@ export function ArchiveForm({
       >
         <fieldset disabled={locked}>
           <p>
-            日本來貨已登記 {japan}／19
+            日本來貨已登記 {japan}
+            {event.expected_japan !== null && "／" + event.expected_japan}
             件。請核對剩餘貨品的位置，並記下未結項目的處理結果。
           </p>
           {pending.map((i) => (
@@ -297,9 +300,9 @@ export function ArchiveForm({
             </label>
           ))}
           <label>
-            結案說明{japan !== 19 ? "（請說明來貨數量差異）" : ""}
+            結案說明{explainDifference ? "（請說明來貨數量差異）" : ""}
             <textarea
-              required={japan !== 19}
+              required={explainDifference}
               value={note}
               onChange={(e) => setNote(e.target.value)}
             />
@@ -312,7 +315,11 @@ export function ArchiveForm({
             />
             已核對剩餘用貨，確認封存為唯讀紀錄
           </label>
-          <button disabled={!event.items.length || !checked}>
+          <button
+            disabled={
+              !checked || (event.expected_japan !== null && !event.items.length)
+            }
+          >
             確認封存活動
           </button>
         </fieldset>

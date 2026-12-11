@@ -4,7 +4,7 @@ import { readFile, readdir } from "node:fs/promises";
 export const userId = "00000000-0000-4000-8000-000000000001";
 export async function database(
   beforeMigration,
-  { dataDir, email = "test@example.invalid" } = {},
+  { dataDir, email = "test@example.invalid", through } = {},
 ) {
   const db = new PGlite({ dataDir, extensions: { pgcrypto } });
   await db.waitReady;
@@ -40,7 +40,7 @@ export async function database(
       ),
     );
     for (const name of (await readdir(dir))
-      .filter((n) => n.endsWith(".sql"))
+      .filter((n) => n.endsWith(".sql") && (!through || n <= through))
       .sort()) {
       if (applied.has(name)) continue;
       const script = await readFile(new URL(name, dir), "utf8");

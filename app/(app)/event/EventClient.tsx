@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useRef, useState } from "react";
 import { activityTables, remaining } from "@/lib/warehouse/activity";
 import type { Activity } from "@/lib/warehouse/activity";
@@ -9,6 +10,7 @@ import type { UserRole } from "@/lib/types";
 import Camera from "../components/Camera";
 import ImportList from "../components/ImportList";
 import SaveState from "../components/SaveState";
+import EventMetadataForm from "./EventMetadataForm";
 import {
   AddItem,
   ArchiveForm,
@@ -26,7 +28,7 @@ export default function EventClient({
   actor: string;
   role: UserRole;
 }) {
-  const ws = useWorkspace("event", actor, initial),
+  const ws = useWorkspace("event", actor, initial, initial.id),
     event = ws.data,
     manage = role === "admin" || role === "manager",
     write = role !== "viewer" && !event.archived_at;
@@ -35,6 +37,7 @@ export default function EventClient({
     [camera, setCamera] = useState(false),
     [notice, setNotice] = useState("");
   const [exporting, setExporting] = useState(false);
+  const [editing, setEditing] = useState<number | null>(null);
   const [limit, setLimit] = useState(30),
     editor = useRef<HTMLDivElement>(null),
     item = event.items.find((i) => i.sku === sku);
@@ -59,7 +62,12 @@ export default function EventClient({
     setExporting(true);
     try {
       const latest = await ws.refresh();
-      await saveWorkbook("MINIMUS-本次活動用貨與歸還", activityTables(latest));
+      await saveWorkbook(
+        [latest.event_date || "日期待補", latest.name, "活動用貨與歸還"].join(
+          "-",
+        ),
+        activityTables(latest),
+      );
     } catch {
       setNotice("無法取得活動紀錄，請重新匯出。");
     } finally {
@@ -68,19 +76,47 @@ export default function EventClient({
   }
   return (
     <main className="work">
+      <Link href="/event" className="event-back">
+        返回活動用貨
+      </Link>
       <header className="page-head">
         <div>
-          <h1>本次活動用貨</h1>
+          <h1>{event.name}</h1>
+          {event.event_date ? (
+            <time dateTime={event.event_date}>{event.event_date}</time>
+          ) : (
+            <p className="muted">日期待補</p>
+          )}
         </div>
-        <span className="tag">{event.archived_at ? "已封存" : "使用中"}</span>
+        <span className={event.archived_at ? "tag" : "tag live"}>
+          {event.archived_at ? "已封存" : "進行中"}
+        </span>
       </header>
       <SaveState {...ws} />
+      {manage && write && editing !== null && (
+        <section className="panel">
+          <h2>編輯活動資料</h2>
+          <EventMetadataForm
+            name={event.name}
+            date={event.event_date ?? ""}
+            locked={ws.locked}
+            submitLabel="儲存活動資料"
+            onSave={(name, date) =>
+              ws.send("update", { name, date, version: editing })
+            }
+            onClose={() => setEditing(null)}
+          />
+        </section>
+      )}
       <section className="panel">
         <h2>用貨總數</h2>
         <dl className="quantities">
           <div>
             <dt>日本來貨</dt>
-            <dd>{japan}／19</dd>
+            <dd>
+              {japan}
+              {event.expected_japan !== null && "／" + event.expected_japan}
+            </dd>
           </div>
           <div>
             <dt>台灣取用</dt>
@@ -91,7 +127,7 @@ export default function EventClient({
             <dd>{sent}</dd>
           </div>
         </dl>
-        {japan !== 19 && (
+        {event.expected_japan !== null && japan !== event.expected_japan && (
           <p className="muted">請依來貨明細核對，目前登記 {japan} 件。</p>
         )}
         <div className="actions">
@@ -104,6 +140,11 @@ export default function EventClient({
           </button>
           {!!event.items.length && !camera && (
             <button onClick={() => setCamera(true)}>掃碼找活動商品</button>
+          )}
+          {manage && write && editing === null && (
+            <button onClick={() => setEditing(event.revision)}>
+              編輯活動資料
+            </button>
           )}
         </div>
       </section>

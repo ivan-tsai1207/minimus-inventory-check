@@ -419,6 +419,46 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+.work .event-groups {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+}
+.work .event-links li {
+  border-top: 1px solid var(--border);
+}
+.work .event-links a {
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 4px;
+  text-decoration: none;
+}
+.work .event-links a > span:first-child {
+  min-width: 0;
+  display: grid;
+}
+.work .event-links a > span:last-child {
+  color: var(--ink-3);
+}
+.work .event-links time,
+.work .page-head time {
+  font-size: 14px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.work .event-links a:active strong,
+.work .event-links a:hover strong {
+  text-decoration: underline;
+}
+.work .event-back {
+  display: inline-flex;
+  justify-self: start;
+  align-items: center;
+  min-height: 44px;
+}
 .work .summary {
   background: var(--forest);
   border-color: var(--forest);
@@ -580,6 +620,9 @@
 
 /* Tablet: keep navigation in the header and compare two products side by side. */
 @media (min-width: 700px) {
+  .work .event-groups {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .app-header-inner {
     justify-content: flex-start;
     padding: 12px 24px;

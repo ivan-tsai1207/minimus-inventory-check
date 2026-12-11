@@ -9,7 +9,13 @@ const reply = (value: unknown, status = 200) =>
     headers: { "Cache-Control": "no-store" },
   });
 const valid = (domain: string): domain is Domain =>
-  domain === "inventory" || domain === "event";
+  domain === "inventory" || domain === "event" || domain === "events";
+function requestedEvent(params: URLSearchParams) {
+  const raw = params.get("eventId") ?? "1";
+  return /^[1-9]\d{0,9}$/.test(raw) && Number(raw) <= 2147483647
+    ? Number(raw)
+    : null;
+}
 const messages: Record<string, string> = {
   FORBIDDEN: "目前的帳號沒有這項操作權限。",
   INVALID_INPUT: "請核對輸入的資料。",
@@ -25,6 +31,7 @@ const messages: Record<string, string> = {
   ROW_MISSING: "找不到這個品項，請重新核對。",
   INCOMPLETE: "仍有未盤點或待確認品項。",
   ARCHIVED: "活動已封存。",
+  EVENT_EXISTS: "這一天已有同名活動，請調整活動名稱或日期。",
   INSUFFICIENT: "所選來源與位置的件數不足。",
   RETURN_LIMIT: "請先確認預計歸還數，寄出數不能超過計畫。",
   REASON_REQUIRED: "請記錄更正或結案的原因。",
@@ -43,10 +50,15 @@ async function receiptReply(
   auth: Awaited<ReturnType<typeof workspaceMember>>,
   receipt: unknown,
   includeSnapshot: boolean,
+  eventId?: number,
 ) {
   if (!includeSnapshot || !receipt) return reply({ receipt });
   try {
-    const data = await snapshot(domain, undefined, auth.supabase);
+    const data = await snapshot(
+      domain,
+      eventId === undefined ? undefined : String(eventId),
+      auth.supabase,
+    );
     return reply({ receipt, data });
   } catch {
     // The write already committed. The client keeps its request ID for reconciliation.
@@ -59,6 +71,8 @@ export async function GET(req: Request, ctx: Context) {
   const auth = await member();
   if (!auth) return reply({ error: "請重新登入或確認帳號狀態。" }, 403);
   const params = new URL(req.url).searchParams;
+  const eventId = domain === "event" ? requestedEvent(params) : undefined;
+  if (eventId === null) return reply({ error: "活動編號無效。" }, 400);
   if (domain === "inventory" && params.has("rowAudit")) {
     const offset = Math.max(
       0,
@@ -78,9 +92,21 @@ export async function GET(req: Request, ctx: Context) {
   if (params.has("receipt")) {
     const { data, error } = await auth.supabase
       .from("operation_receipts")
-      .select("result")
+      .select("result,command")
       .eq("request_id", params.get("receipt"))
       .maybeSingle();
+    if (data && !error) {
+      const matchesScope =
+        domain === "inventory"
+          ? data.command.startsWith("inventory/")
+          : domain === "events"
+            ? data.command === "event/create"
+            : data.command.startsWith("event/") &&
+              data.command !== "event/create" &&
+              data.result?.activity === eventId;
+      if (!matchesScope)
+        return reply({ error: messages.REQUEST_CONFLICT }, 409);
+    }
     return error
       ? reply({ error: "暫時無法核對儲存結果。" }, 503)
       : receiptReply(
@@ -88,13 +114,14 @@ export async function GET(req: Request, ctx: Context) {
           auth,
           data?.result ?? null,
           params.get("snapshot") === "1",
+          eventId,
         );
   }
   try {
     return reply({
       data: await snapshot(
         domain,
-        params.get("id") || undefined,
+        eventId !== undefined ? String(eventId) : params.get("id") || undefined,
         auth.supabase,
       ),
     });
@@ -132,15 +159,34 @@ export async function POST(req: Request, ctx: Context) {
     !/^[0-9a-f-]{36}$/i.test(body.key) ||
     typeof body.action !== "string" ||
     !body.data ||
+    typeof body.data !== "object" ||
     Array.isArray(body.data)
   )
     return reply({ error: "操作格式錯誤。" }, 400);
+  const eventId =
+    domain === "event"
+      ? requestedEvent(new URL(req.url).searchParams)
+      : undefined;
+  if (
+    eventId === null ||
+    (domain === "event" &&
+      (body.action === "create" || (body.data.eventId ?? 1) !== eventId)) ||
+    (domain === "events" &&
+      (body.action !== "create" || "eventId" in body.data))
+  )
+    return reply({ error: "操作與所選活動不符。" }, 400);
   const { data, error } = await auth.supabase.rpc(
     domain === "inventory" ? "warehouse_write" : "activity_write",
     { p_request: body.key, p_action: body.action, p_data: body.data },
   );
   if (!error)
-    return receiptReply(domain, auth, data, body.returnSnapshot === true);
+    return receiptReply(
+      domain,
+      auth,
+      data,
+      body.returnSnapshot === true,
+      eventId,
+    );
   if (messages[error.message]) {
     const sku =
       error.message === "PRODUCT_CONFLICT" && error.details

@@ -40,8 +40,14 @@ type PlanEdit = {
   operator: string;
   created_at: string;
 };
-export type Activity = {
+export type ActivitySummary = {
+  id: number;
+  name: string;
+  event_date: string | null;
+  expected_japan: number | null;
   archived_at: string | null;
+};
+export type Activity = ActivitySummary & {
   archived_by: string | null;
   archive_note: string;
   revision: number;
@@ -72,8 +78,12 @@ export function activityTables(a: Activity): Table[] {
     {
       name: "活動摘要",
       rows: [
+        ["活動名稱", a.name],
+        ["活動日期", a.event_date],
         ["狀態", a.archived_at ? "已封存" : "進行中"],
-        ["來貨核對總數", 19],
+        ...(a.expected_japan === null
+          ? []
+          : [["來貨核對總數", a.expected_japan]]),
         ["已登記日本來貨", a.items.reduce((n, i) => n + i.japan, 0)],
         ["封存時間", taipei(a.archived_at)],
         ["封存人", a.archived_by],

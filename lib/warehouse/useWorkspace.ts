@@ -14,9 +14,19 @@ export type Send = (
   action: string,
   data: Record<string, unknown>,
 ) => Promise<boolean>;
-export function useWorkspace<T>(domain: Domain, actor: string, initial: T) {
-  const url = "/api/workspace/" + domain,
-    prefix = "minimus:pending:v1:" + actor + ":" + domain + ":";
+export function useWorkspace<T>(
+  domain: Domain,
+  actor: string,
+  initial: T,
+  eventId?: number,
+) {
+  const url = "/api/workspace/" + domain;
+  // Keep the original event's key to recover writes saved by earlier clients.
+  const scope =
+    domain === "event" && eventId && eventId !== 1
+      ? "event-" + eventId
+      : domain;
+  const prefix = "minimus:pending:v1:" + actor + ":" + scope + ":";
   const [data, setData] = useState(initial),
     [message, setMessage] = useState(""),
     [error, setError] = useState("");
@@ -36,7 +46,10 @@ export function useWorkspace<T>(domain: Domain, actor: string, initial: T) {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 25000);
       try {
-        const res = await fetch(url + suffix, {
+        const target = new URL(url + suffix, window.location.origin);
+        if (eventId !== undefined)
+          target.searchParams.set("eventId", String(eventId));
+        const res = await fetch(target, {
           cache: "no-store",
           signal: controller.signal,
           ...init,
@@ -51,7 +64,7 @@ export function useWorkspace<T>(domain: Domain, actor: string, initial: T) {
         clearTimeout(timeout);
       }
     },
-    [url],
+    [url, eventId],
   );
   const refresh = useCallback(async () => {
     const ticket = ++generation.current;
@@ -185,7 +198,7 @@ export function useWorkspace<T>(domain: Domain, actor: string, initial: T) {
       const item = {
         key: crypto.randomUUID(),
         action,
-        data,
+        data: eventId === undefined ? data : { ...data, eventId },
         order: performance.timeOrigin + performance.now(),
       };
       try {
@@ -203,7 +216,7 @@ export function useWorkspace<T>(domain: Domain, actor: string, initial: T) {
         void drain();
       });
     },
-    [prefix, drain, ready],
+    [prefix, drain, ready, eventId],
   );
   return {
     data,

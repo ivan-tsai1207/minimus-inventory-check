@@ -129,7 +129,15 @@ export async function localApp({
           )[0].v,
         );
       if (path === "/rest/v1/rpc/activity_snapshot")
-        return answer((await result("select activity_snapshot() v"))[0].v);
+        return answer(
+          (
+            await result("select activity_snapshot($1::integer) v", [
+              body.p_event ?? 1,
+            ])
+          )[0].v,
+        );
+      if (path === "/rest/v1/rpc/activity_list")
+        return answer((await result("select activity_list() v"))[0].v);
       if (
         [
           "/rest/v1/rpc/warehouse_write",
@@ -147,7 +155,7 @@ export async function localApp({
         );
       if (path === "/rest/v1/operation_receipts") {
         const r = await result(
-          "select result from operation_receipts where request_id=$1",
+          "select result,command from operation_receipts where request_id=$1",
           [url.searchParams.get("request_id")?.slice(3)],
         );
         return answer(
