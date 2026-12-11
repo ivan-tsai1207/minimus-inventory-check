@@ -96,16 +96,28 @@ export default function EventClient({
       {manage && write && editing !== null && (
         <section className="panel">
           <h2>編輯活動資料</h2>
-          <EventMetadataForm
-            name={event.name}
-            date={event.event_date ?? ""}
-            locked={ws.locked}
-            submitLabel="儲存活動資料"
-            onSave={(name, date) =>
-              ws.send("update", { name, date, version: editing })
-            }
-            onClose={() => setEditing(null)}
-          />
+          {editing !== event.revision ? (
+            <div className="notice" role="status">
+              <p>活動有新紀錄，請先核對上方的名稱和日期。</p>
+              <div className="actions">
+                <button onClick={() => setEditing(event.revision)}>
+                  載入最新資料
+                </button>
+                <button onClick={() => setEditing(null)}>結束編輯</button>
+              </div>
+            </div>
+          ) : (
+            <EventMetadataForm
+              name={event.name}
+              date={event.event_date ?? ""}
+              locked={ws.locked}
+              submitLabel="儲存活動資料"
+              onSave={(name, date) =>
+                ws.send("update", { name, date, version: editing })
+              }
+              onClose={() => setEditing(null)}
+            />
+          )}
         </section>
       )}
       <section className="panel">
