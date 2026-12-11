@@ -1,0 +1,343 @@
+.workspace {
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.app-header {
+  background: var(--ink);
+  color: white;
+}
+.app-header-inner {
+  max-width: 1024px;
+  margin: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 8px max(20px, env(safe-area-inset-right)) 8px
+    max(20px, env(safe-area-inset-left));
+}
+.brand {
+  font-family: var(--font-mono);
+  letter-spacing: 0.12em;
+  font-size: 16px;
+  font-weight: 700;
+}
+.app-header nav {
+  display: flex;
+  gap: 6px;
+  flex: 1;
+}
+.app-header a,
+.app-header button {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 14px;
+  color: #e9e6df;
+  border-radius: 6px;
+  font-size: 15px;
+}
+.app-header a[aria-current] {
+  background: #3c3b34;
+  color: white;
+  font-weight: 700;
+}
+.work {
+  max-width: 880px;
+  margin: auto;
+  padding: 32px 22px calc(64px + env(safe-area-inset-bottom));
+  display: grid;
+  align-content: start;
+  gap: 16px;
+}
+.work:has(.camera) {
+  gap: 12px;
+}
+.work h1,
+.work h2,
+.work h3,
+.work p,
+.work dl {
+  margin: 0;
+}
+.work h1 {
+  font-size: clamp(28px, 4vw, 40px);
+  line-height: 1.2;
+  font-weight: 650;
+  letter-spacing: -0.04em;
+}
+.work h2 {
+  font-size: 20px;
+  font-weight: 650;
+}
+.work h3,
+.product-heading strong {
+  font-size: 17px;
+  font-weight: 650;
+}
+.work .kicker {
+  font-size: 13px;
+  color: var(--ink-3);
+  margin-bottom: 4px;
+}
+.work .panel {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 12px;
+  padding: 20px;
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.work form,
+.work fieldset {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.work .bar,
+.work .page-head,
+.work .actions,
+.work .inline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.work .bar,
+.work .page-head {
+  justify-content: space-between;
+}
+.work .inline {
+  align-items: end;
+}
+.work .inline > label {
+  flex: 1 1 150px;
+}
+.work label {
+  display: grid;
+  gap: 5px;
+  font-size: 14px;
+  font-weight: 550;
+  min-width: 0;
+}
+.work small,
+.work .muted,
+.work dt {
+  color: var(--ink-3);
+  font-size: 14px;
+}
+.work input:not([type="checkbox"]),
+.work select,
+.work textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  padding: 9px 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: white;
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1.35;
+}
+.work button,
+.work summary {
+  min-height: 44px;
+  padding: 10px 15px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.work button:active:not(:disabled) {
+  background: var(--surface-3);
+}
+.work button:disabled {
+  opacity: 0.46;
+  cursor: not-allowed;
+}
+.work .primary {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: white;
+}
+.work .primary:active:not(:disabled) {
+  background: #35392f;
+}
+.work .wide {
+  width: 100%;
+  min-height: 54px;
+}
+.workspace :focus-visible {
+  outline: 3px solid #28774c;
+  outline-offset: 2px;
+}
+.work fieldset:disabled {
+  opacity: 0.73;
+}
+.work .field-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 12px;
+}
+.work .check {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+}
+.check input {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+.work .tag {
+  background: var(--surface-2);
+  border-radius: 30px;
+  padding: 4px 11px;
+  font-size: 13px;
+}
+.work .live,
+.work .notice {
+  color: var(--scan-ink);
+  background: var(--scan-bg);
+}
+.work .notice,
+.work .recent {
+  border-radius: 8px;
+  padding: 12px 14px;
+  display: grid;
+  gap: 8px;
+}
+.work .warning,
+.work .warn {
+  color: var(--warn-ink);
+  background: var(--warn-bg);
+}
+.work .progress-number {
+  font: 600 40px/1.15 var(--font-mono);
+}
+.work progress {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--scan-ink);
+}
+.work .save-state {
+  color: var(--scan-ink);
+  font-weight: 600;
+}
+.save-state:empty,
+.work div:empty {
+  display: none;
+}
+.work ul {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.work .preview li,
+.work .product-list li {
+  padding: 14px 0;
+  border-top: 1px solid var(--border);
+}
+.work .product-list li {
+  display: grid;
+  gap: 10px;
+}
+.work .product-list li > button {
+  justify-self: start;
+}
+.work .product-heading {
+  min-width: 0;
+}
+.product-heading div {
+  font-size: 15px;
+}
+.quantities {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+.quantities div {
+  padding: 8px 10px;
+  background: var(--surface-2);
+  border-radius: 5px;
+}
+.quantities dd {
+  margin: 0;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.work .recent {
+  background: var(--scan-bg);
+  border-left: 3px solid var(--scan-ink);
+}
+.work .camera video {
+  width: 100%;
+  max-height: 36dvh;
+  object-fit: contain;
+  background: #161714;
+  border-radius: 8px;
+}
+.work .attention {
+  border-color: var(--warn);
+}
+.work details[open] > summary {
+  margin-bottom: 12px;
+}
+.work .source {
+  font-size: 13px;
+}
+.work a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (max-width: 620px) {
+  .app-header-inner {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0;
+    padding-top: env(safe-area-inset-top);
+  }
+  .app-header nav {
+    grid-column: 1/-1;
+    grid-row: 2;
+    justify-content: space-between;
+    gap: 2px;
+  }
+  .app-header nav a {
+    justify-content: center;
+    flex: 1;
+    padding: 8px 3px;
+  }
+  .app-header button {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .work {
+    padding: 20px max(14px, env(safe-area-inset-right))
+      calc(38px + env(safe-area-inset-bottom))
+      max(14px, env(safe-area-inset-left));
+    gap: 12px;
+  }
+  .work .panel {
+    padding: 15px;
+  }
+  .work .camera video {
+    max-height: 28dvh;
+  }
+  .work .field-grid {
+    grid-template-columns: 1fr;
+  }
+}

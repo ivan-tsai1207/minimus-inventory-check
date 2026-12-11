@@ -8,18 +8,18 @@ import { lookupEmailByUsername } from "./actions";
 
 export default function LoginPage() {
   const router = useRouter();
-  const [identifier, setIdentifier] = useState("");
-  const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
-  async function handleSubmit(e: FormEvent) {
+  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const fields = new FormData(e.currentTarget);
+    const password = String(fields.get("password") ?? "");
     setError("");
     setLoading(true);
 
     try {
-      let email = identifier.trim();
+      let email = String(fields.get("identifier") ?? "").trim();
 
       // 如果不含 @ 就當作帳號名稱，查出對應 email
       if (!email.includes("@")) {
@@ -85,13 +85,13 @@ export default function LoginPage() {
               <label className="field-label" htmlFor="identifier">帳號 / Email</label>
               <input
                 id="identifier"
+                name="identifier"
                 type="text"
                 className="input input--lg"
                 placeholder="帳號名稱或 Email"
                 autoFocus
                 autoComplete="username"
-                value={identifier}
-                onChange={(e) => { setIdentifier(e.target.value); setError(""); }}
+                onChange={() => setError("")}
                 required
               />
             </div>
@@ -100,12 +100,12 @@ export default function LoginPage() {
               <label className="field-label" htmlFor="password">密碼</label>
               <input
                 id="password"
+                name="password"
                 type="password"
                 className="input input--lg"
                 placeholder="••••••••"
                 autoComplete="current-password"
-                value={password}
-                onChange={(e) => { setPassword(e.target.value); setError(""); }}
+                onChange={() => setError("")}
                 required
               />
             </div>

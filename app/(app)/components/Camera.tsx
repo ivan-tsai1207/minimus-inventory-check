@@ -1,0 +1,206 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { presentationGate } from "@/lib/warehouse/scanner";
+
+const readyHint = "將一張吊牌對準鏡頭，掃到後移開。";
+export default function Camera({
+  onCode,
+  paused,
+  children,
+  onClose,
+}: {
+  onCode: (code: string) => void;
+  paused: boolean;
+  children?: React.ReactNode;
+  onClose: () => void;
+}) {
+  const section = useRef<HTMLElement>(null),
+    video = useRef<HTMLVideoElement>(null),
+    onRead = useRef(onCode),
+    hold = useRef(paused);
+  const [tagHeld, setTagHeld] = useState(false);
+  const gate = useRef(presentationGate(setTagHeld));
+  const [enabled, setEnabled] = useState(true),
+    [hint, setHint] = useState("正在開啟後鏡頭…"),
+    [manual, setManual] = useState("");
+  useEffect(() => {
+    onRead.current = onCode;
+    hold.current = paused;
+  }, [onCode, paused]);
+  useEffect(() => {
+    section.current?.scrollIntoView({ block: "start" });
+    const visibility = () => {
+      if (document.hidden) setEnabled(false);
+    };
+    document.addEventListener("visibilitychange", visibility);
+    const hide = () => setEnabled(false);
+    window.addEventListener("pagehide", hide);
+    return () => {
+      document.removeEventListener("visibilitychange", visibility);
+      window.removeEventListener("pagehide", hide);
+    };
+  }, []);
+  useEffect(() => {
+    if (!enabled) return;
+    let ended = false,
+      stream: MediaStream | undefined,
+      timer: ReturnType<typeof setTimeout> | undefined;
+    const player = video.current!,
+      accept = gate.current;
+    async function start() {
+      let phase = "camera";
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) throw Error();
+        // Request access while handling the camera action; decoding ships with the app.
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: "environment" },
+            width: { ideal: 1280 },
+          },
+          audio: false,
+        });
+        if (ended) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        phase = "play";
+        player.muted = true;
+        player.playsInline = true;
+        player.srcObject = stream;
+        await player.play();
+        phase = "decoder";
+        const { BrowserMultiFormatReader } = await import("@zxing/browser");
+        if (ended) return;
+        const reader = new BrowserMultiFormatReader(),
+          canvas = document.createElement("canvas");
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        if (!ctx) throw Error();
+        const track = stream.getVideoTracks()[0];
+        track.onended = () => {
+          if (!ended) {
+            setHint("鏡頭已中斷");
+            setEnabled(false);
+          }
+        };
+        setHint(readyHint);
+        function frame() {
+          if (ended) return;
+          if (
+            player.readyState >= 2 &&
+            player.videoWidth &&
+            !hold.current &&
+            !document.hidden
+          ) {
+            const w = player.videoWidth,
+              h = player.videoHeight;
+            const width = Math.min(1000, w),
+              height = Math.round((h * width) / w);
+            if (canvas.width !== width || canvas.height !== height) {
+              canvas.width = width;
+              canvas.height = height;
+            }
+            ctx!.drawImage(player, 0, 0, canvas.width, canvas.height);
+            let code: string | null = null;
+            try {
+              code = reader.decodeFromCanvas(canvas).getText().trim() || null;
+            } catch {
+              /* No readable tag in this frame. */
+            }
+            if (accept(code, performance.now()) && code) onRead.current(code);
+          }
+          timer = setTimeout(frame, 110);
+        }
+        frame();
+      } catch (err) {
+        stream?.getTracks().forEach((t) => t.stop());
+        if (!ended) {
+          console.warn(
+            "MINIMUS camera",
+            phase,
+            err instanceof Error ? err.name + " " + err.message : "unavailable",
+          );
+          setHint(
+            phase === "decoder"
+              ? "無法載入條碼辨識，請重新啟動鏡頭或手動輸入。"
+              : "無法使用鏡頭。請確認 Safari 相機權限，也可以手動輸入。",
+          );
+          setEnabled(false);
+        }
+      }
+    }
+    setHint("正在開啟後鏡頭…");
+    void start();
+    return () => {
+      ended = true;
+      clearTimeout(timer);
+      stream?.getTracks().forEach((t) => t.stop());
+      player.srcObject = null;
+    };
+  }, [enabled]);
+  return (
+    <section ref={section} className="panel camera" aria-label="手機掃碼">
+      <div className="bar">
+        <h2>掃描吊牌</h2>
+        <button type="button" onClick={onClose}>
+          收起鏡頭
+        </button>
+      </div>
+      <video
+        ref={video}
+        autoPlay
+        muted
+        playsInline
+        aria-label="後鏡頭畫面"
+        hidden={!enabled}
+      />
+      <p role="status">
+        {paused
+          ? "掃碼已暫停，請先處理下方提示。"
+          : enabled
+            ? tagHeld && hint === readyHint
+              ? "已辨識這張吊牌。移開後，可再掃同款。"
+              : hint
+            : hint.startsWith("無法")
+              ? hint
+              : "鏡頭已暫停。"}
+      </p>
+      {!enabled && (
+        <button
+          onClick={() => {
+            setHint("正在開啟後鏡頭…");
+            setEnabled(true);
+          }}
+          disabled={paused}
+        >
+          重新啟動鏡頭
+        </button>
+      )}
+      {children}
+      <details open={!enabled || undefined}>
+        <summary>手動輸入</summary>
+        <form
+          className="inline"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const code = manual.trim();
+            if (code && !paused) {
+              onRead.current(code);
+              setManual("");
+            }
+          }}
+        >
+          <label>
+            手動輸入商品 ID 或條碼
+            <input
+              value={manual}
+              onChange={(e) => setManual(e.target.value)}
+              autoCapitalize="none"
+              autoComplete="off"
+            />
+          </label>
+          <button disabled={paused || !manual.trim()}>辨識</button>
+        </form>
+      </details>
+    </section>
+  );
+}

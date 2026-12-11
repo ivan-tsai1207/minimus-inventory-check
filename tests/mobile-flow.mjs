@@ -1,0 +1,306 @@
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { existsSync } from "node:fs";
+import { mkdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { chromium, webkit, devices } from "playwright-core";
+import { localApp } from "./local-app.mjs";
+const xlsx = createRequire(import.meta.url)("xlsx");
+const app = await localApp(),
+  macChrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+let browser;
+try {
+  browser =
+    process.env.TEST_ENGINE === "webkit"
+      ? await webkit.launch({ headless: true })
+      : await chromium.launch({
+          headless: true,
+          executablePath:
+            process.env.CHROME_PATH ||
+            (existsSync(macChrome) ? macChrome : undefined),
+        });
+  const ctx = await browser.newContext({
+    ...devices["iPhone 13"],
+    defaultBrowserType: undefined,
+    acceptDownloads: true,
+  });
+  const page = await ctx.newPage(),
+    jsErrors = [];
+  page.on("pageerror", (e) => jsErrors.push(e.message));
+  page.setDefaultTimeout(18000);
+  page.on("console", (m) => {
+    if (m.text().startsWith("MINIMUS camera")) console.log(m.text());
+  });
+  // Generate a valid EAN-13 on a moving video stream, exercising the actual bundled decoder.
+  function installCamera() {
+    const L = [
+      "0001101",
+      "0011001",
+      "0010011",
+      "0111101",
+      "0100011",
+      "0110001",
+      "0101111",
+      "0111011",
+      "0110111",
+      "0001011",
+    ];
+    const parity = [
+      "LLLLLL",
+      "LLGLGG",
+      "LLGGLG",
+      "LLGGGL",
+      "LGLLGG",
+      "LGGLLG",
+      "LGGGLL",
+      "LGLGLG",
+      "LGLGGL",
+      "LGGLGL",
+    ];
+    const invert = (s) => s.replace(/[01]/g, (c) => (c === "0" ? "1" : "0"));
+    window.testTag = "";
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: async () => {
+          if (window.testDenyCamera)
+            throw new DOMException("Mock permission denied", "NotAllowedError");
+          const canvas = document.createElement("canvas");
+          canvas.width = 640;
+          canvas.height = 360;
+          const g = canvas.getContext("2d");
+          function draw() {
+            g.fillStyle = "white";
+            g.fillRect(0, 0, 640, 360);
+            const n = window.testTag;
+            if (!n) return;
+            let bits = "101";
+            for (let i = 1; i <= 6; i++) {
+              const left = L[Number(n[i])];
+              bits +=
+                parity[Number(n[0])][i - 1] === "L"
+                  ? left
+                  : invert([...left].reverse().join(""));
+            }
+            bits += "01010";
+            for (let i = 7; i < 13; i++) bits += invert(L[Number(n[i])]);
+            bits += "101";
+            g.fillStyle = "black";
+            [...bits].forEach((b, i) => {
+              if (b === "1") g.fillRect(128 + i * 4, 72, 4, 215);
+            });
+          }
+          draw();
+          const timer = setInterval(draw, 70);
+          const stream = canvas.captureStream(15),
+            track = stream.getVideoTracks()[0];
+          const stop = track.stop.bind(track);
+          track.stop = () => {
+            clearInterval(timer);
+            stop();
+          };
+          return stream;
+        },
+      },
+    });
+  }
+  await page.goto(app.base + "/login");
+  const authEvents = [];
+  page.on("request", (req) => {
+    const u = new URL(req.url());
+    if (u.pathname.startsWith("/auth/"))
+      authEvents.push(req.method() + " " + u.pathname);
+  });
+  await page.getByLabel("帳號 / Email").fill(app.email);
+  await page.getByLabel("密碼", { exact: true }).fill(app.password);
+  await page.getByRole("button", { name: "登入", exact: true }).click();
+  try {
+    await page.waitForURL("**/inventory");
+  } catch (e) {
+    console.error(
+      "Login feedback",
+      await page.locator("main").innerText(),
+      await page
+        .locator("form")
+        .evaluate((f) =>
+          [...f.elements].map((x) => [
+            x.id || x.type,
+            x.validity?.valid,
+            x.value?.length,
+          ]),
+        ),
+      authEvents,
+      jsErrors,
+    );
+    throw e;
+  }
+  const csv =
+    ",,,日本,台灣\n商品ID,商品名,カラー,サイズ,在庫数,バーコード\n000012345678901234,測試外套,BK,M,2,5901234123457\n00002,測試襯衫,WH,L,,";
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "warehouse.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(csv),
+  });
+  await page.getByLabel("台灣倉庫參考數量").selectOption("4");
+  assert.equal(
+    await page.getByLabel("商品 ID", { exact: true }).isVisible(),
+    false,
+  );
+  await page
+    .getByRole("button", { name: "確認清單並開始盤點", exact: true })
+    .click();
+  await page.evaluate(installCamera);
+  await page.evaluate(() => {
+    window.testDenyCamera = true;
+  });
+  await page.getByRole("button", { name: "開始掃碼" }).click();
+  await page.getByText(/無法使用鏡頭。請確認/).waitFor();
+  assert.ok(await page.getByLabel("手動輸入商品 ID 或條碼").isVisible());
+  await page.evaluate(() => {
+    window.testDenyCamera = false;
+  });
+  await page.getByRole("button", { name: "重新啟動鏡頭" }).click();
+  try {
+    await page.getByText("將一張吊牌對準鏡頭，掃到後移開。").waitFor();
+  } catch (error) {
+    console.error(
+      "Camera startup",
+      await page.locator(".camera").innerText(),
+      await page.locator("video").evaluate((v) => ({
+        width: v.videoWidth,
+        ready: v.readyState,
+        paused: v.paused,
+        tracks: v.srcObject?.getTracks().map((t) => t.readyState),
+        hasCamera: typeof navigator.mediaDevices?.getUserMedia,
+        visible: v.getBoundingClientRect().top,
+      })),
+      jsErrors,
+    );
+    throw error;
+  }
+  await page.evaluate(() => {
+    window.testTag = "5901234123457";
+  });
+  await page.getByText("已儲存 1 件", { exact: true }).waitFor();
+  assert.equal(
+    await page.getByRole("heading", { name: "商品明細" }).count(),
+    0,
+  );
+  if (process.env.TEST_SCREEN_DIR) {
+    await mkdir(process.env.TEST_SCREEN_DIR, { recursive: true });
+    await page.screenshot({
+      path: join(process.env.TEST_SCREEN_DIR, "scan.png"),
+    });
+  }
+  await page.waitForTimeout(2200);
+  assert.ok(await page.getByText("已儲存 1 件", { exact: true }).isVisible());
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+  await page.evaluate(() => {
+    window.testTag = "";
+  });
+  await page.getByRole("button", { name: "重新啟動鏡頭" }).click();
+  await page.getByText("將一張吊牌對準鏡頭，掃到後移開。").waitFor();
+  let lost = false;
+  await page.route("**/api/workspace/inventory", async (route) => {
+    if (!lost && route.request().method() === "POST") {
+      lost = true;
+      const r = await route.fetch();
+      assert.equal(r.status(), 200);
+      await route.abort();
+    } else await route.continue();
+  });
+  await page.evaluate(() => {
+    window.testTag = "5901234123457";
+  });
+  await page.getByRole("button", { name: "重新核對並繼續" }).waitFor();
+  await page.reload();
+  await page.getByRole("button", { name: "修改數量或備註" }).last().click();
+  await page.getByRole("button", { name: "確認為零" }).click();
+  await page.getByRole("button", { name: "儲存 0 件" }).click();
+  await page.getByRole("button", { name: "完成盤點", exact: true }).click();
+  await page.getByRole("button", { name: "確認完成", exact: true }).click();
+  await page.getByText("盤點已完成，可在盤點紀錄查看。").waitFor();
+  await page.getByRole("link", { name: "盤點紀錄", exact: true }).click();
+  await page.getByRole("link", { name: "台灣倉庫盤點", exact: true }).click();
+  const firstProduct = page.locator(".product-list li").first();
+  await firstProduct.getByText("查看操作紀錄").click();
+  await firstProduct.getByText("掃碼", { exact: true }).first().waitFor();
+  assert.equal(
+    await firstProduct.getByText("掃碼", { exact: true }).count(),
+    2,
+  );
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "匯出 Excel", exact: true }).click();
+  const file = await downloadPromise,
+    book = xlsx.read(await readFile(await file.path()), { type: "buffer" }),
+    sheet = book.Sheets["盤點明細"];
+  assert.equal(sheet.A2.v, "000012345678901234");
+  assert.equal(sheet.A2.t, "s");
+  assert.equal(sheet.F2.v, 2);
+  assert.equal(sheet.F3.v, 0);
+  assert.equal(sheet.G3, undefined);
+  assert.equal(sheet.N2.v, "5901234123457");
+  assert.equal(sheet.N2.t, "s");
+  console.log(
+    "PASS mobile flow: real EAN decoded from synthetic video, held tag, lost acknowledgement/reload, zero count, history and Excel.",
+  );
+  await page.getByRole("link", { name: "本次活動用貨" }).click();
+  const list =
+    "商品ID,商品名,カラー,サイズ,日本持参,台灣補取,帰還\n000012345678901234,測試外套,BK,M,19,1,2";
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "popup.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(list),
+  });
+  await page.getByLabel("已收到的日本來貨").selectOption("4");
+  await page.getByLabel("已實際取用的台灣貨").selectOption("5");
+  await page.getByLabel("預計歸還日本", { exact: true }).selectOption("6");
+  await page.getByLabel("這批日本來貨目前的位置").selectOption("site");
+  await page.getByLabel("我已核對來貨位置、實際取用數及歸還欄位。").check();
+  await page.getByRole("button", { name: "建立活動明細" }).click();
+  await page.getByRole("button", { name: "查看品項" }).click();
+  await page.getByLabel("作業", { exact: true }).selectOption("return");
+  await page.getByLabel("貨品來源").selectOption("jp");
+  await page.getByLabel("本次件數").fill("2");
+  await page.getByRole("button", { name: "確認實際寄還日本 2 件" }).click();
+  await page.getByText(/預計歸還 2\s+實際歸還 2/).waitFor();
+  if (process.env.TEST_SCREEN_DIR)
+    await page.screenshot({
+      path: join(process.env.TEST_SCREEN_DIR, "event.png"),
+    });
+  const exportEvent = page.waitForEvent("download");
+  await page.getByRole("button", { name: "匯出活動及歸還 Excel" }).click();
+  const ret = xlsx.read(await readFile(await (await exportEvent).path()), {
+    type: "buffer",
+  }).Sheets["用貨及歸還"];
+  assert.deepEqual(
+    ["E2", "F2", "H2", "J2", "K2"].map((c) => ret[c].v),
+    [19, 1, 18, 2, 0],
+  );
+  await page.getByText("活動結案與封存", { exact: true }).click();
+  await page
+    .getByPlaceholder("處理結果或剩餘貨品位置")
+    .fill("18 件在活動現場，已交接。");
+  await page.getByLabel("已核對剩餘用貨，確認封存為唯讀紀錄").check();
+  await page.getByRole("button", { name: "確認封存活動" }).click();
+  await page.getByText("已封存", { exact: true }).waitFor();
+  for (const width of [375, 390, 768]) {
+    await page.setViewportSize({ width, height: 800 });
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth + 1,
+      ),
+      "overflow at " + width,
+    );
+  }
+  assert.deepEqual(jsErrors, []);
+  console.log(
+    "PASS popup flow: separate ledger, Japanese return, export, archive; 375/390/768 px layouts.",
+  );
+} catch (e) {
+  console.error(app.logs());
+  throw e;
+} finally {
+  await browser?.close();
+  await app.close();
+}

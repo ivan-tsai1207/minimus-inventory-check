@@ -1,86 +1,60 @@
-import { createClient } from "@/lib/supabase/server";
 import Link from "next/link";
-
-export default async function HistoryPage() {
-  const supabase = await createClient();
-  const { data: sessions } = await supabase
+import { workspaceMember } from "@/lib/warehouse/server";
+import { countLabel, taipei } from "@/lib/warehouse/model";
+import type { Count } from "@/lib/warehouse/model";
+export default async function HistoryPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ page?: string }>;
+}) {
+  const p = Math.max(
+    1,
+    Math.min(100000, parseInt((await searchParams).page || "1") || 1),
+  );
+  const { supabase } = await workspaceMember();
+  const { data, error } = await supabase
     .from("inventory_sessions")
-    .select("id, title, sheet_name, status, completed_at, created_at, created_by")
-    .eq("status", "completed")
-    .order("completed_at", { ascending: false });
-
-  // Get row counts separately
-  const ids = (sessions ?? []).map((s) => s.id);
-  const { data: rowCounts } = ids.length > 0
-    ? await supabase.from("inventory_rows").select("session_id").in("session_id", ids)
-    : { data: [] };
-
-  const countMap: Record<string, number> = {};
-  (rowCounts ?? []).forEach((r) => { countMap[r.session_id] = (countMap[r.session_id] ?? 0) + 1; });
-
+    .select("id,title,status,as_of,completed_at,inventory_rows(count)")
+    .in("status", ["completed", "cancelled"])
+    .order("created_at", { ascending: false })
+    .order("id")
+    .range((p - 1) * 40, p * 40);
+  if (error) throw Error("無法讀取盤點紀錄。");
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100%", background: "var(--bg)", overflow: "auto" }}>
-      {/* Header */}
-      <div style={{
-        padding: "28px 32px 24px", background: "var(--surface)", borderBottom: "1px solid var(--border)",
-        display: "flex", alignItems: "flex-end", gap: 24, flexShrink: 0,
-      }}>
-        <div style={{ flex: 1 }}>
-          <div className="section-eyebrow" style={{ marginBottom: 8 }}>WORKSPACE · HISTORY</div>
-          <h1 style={{ fontSize: 26, fontWeight: 500, letterSpacing: "-0.01em", margin: 0 }}>盤點紀錄</h1>
-          <p style={{ fontSize: 13, color: "var(--ink-3)", margin: "6px 0 0", lineHeight: 1.55 }}>
-            歷次已完成的盤點作業。點擊任一筆紀錄可查看明細。
-          </p>
+    <main className="work">
+      <header className="page-head">
+        <div>
+          <p className="kicker">台灣倉庫</p>
+          <h1>盤點紀錄</h1>
         </div>
+      </header>
+      <section className="panel">
+        {!data?.length && <p>尚無這一頁的盤點紀錄。</p>}
+        <ul className="product-list">
+          {data?.slice(0, 40).map((s) => (
+            <li key={s.id}>
+              <div className="bar">
+                <Link href={"/history/" + s.id}>
+                  <strong>{s.title}</strong>
+                </Link>
+                <span className="tag">
+                  {countLabel[s.status as Count["status"]]}
+                </span>
+              </div>
+              <p>
+                {taipei(s.completed_at || s.as_of)} ·{" "}
+                {s.inventory_rows[0]?.count ?? 0} 個品項
+              </p>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <div className="actions">
+        {p > 1 && <Link href={"/history?page=" + (p - 1)}>上一頁</Link>}
+        {(data?.length ?? 0) > 40 && (
+          <Link href={"/history?page=" + (p + 1)}>下一頁</Link>
+        )}
       </div>
-
-      {/* Table */}
-      <div style={{ padding: 32 }}>
-        <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10, overflow: "hidden" }}>
-          {(sessions ?? []).length === 0 ? (
-            <div style={{ padding: 48, textAlign: "center", color: "var(--ink-4)" }}>
-              <div style={{ fontSize: 14, marginBottom: 8 }}>尚無盤點紀錄</div>
-              <div style={{ fontSize: 12 }}>完成盤點作業後，紀錄將會顯示在這裡。</div>
-            </div>
-          ) : (
-            <table className="tbl" style={{ width: "100%" }}>
-              <colgroup>
-                <col style={{ width: 130 }} />
-                <col />
-                <col style={{ width: 200 }} />
-                <col style={{ width: 80 }} />
-                <col style={{ width: 130 }} />
-              </colgroup>
-              <thead>
-                <tr>
-                  <th>完成日期</th>
-                  <th>作業名稱</th>
-                  <th>工作表</th>
-                  <th style={{ textAlign: "right" }}>品項數</th>
-                  <th style={{ textAlign: "right" }}>操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(sessions ?? []).map((s) => (
-                  <tr key={s.id} style={{ cursor: "pointer" }}>
-                    <td className="mono" style={{ fontSize: 12, color: "var(--ink-2)" }}>
-                      {s.completed_at ? s.completed_at.slice(0, 10) : s.created_at.slice(0, 10)}
-                    </td>
-                    <td style={{ fontWeight: 500 }}>{s.title}</td>
-                    <td className="mono" style={{ fontSize: 12, color: "var(--ink-3)" }}>{s.sheet_name ?? "—"}</td>
-                    <td className="mono" style={{ textAlign: "right" }}>{countMap[s.id] ?? 0}</td>
-                    <td style={{ textAlign: "right" }}>
-                      <Link href={`/history/${s.id}`} className="btn btn--sm" style={{ textDecoration: "none" }}>
-                        查看 →
-                      </Link>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-      </div>
-    </div>
+    </main>
   );
 }

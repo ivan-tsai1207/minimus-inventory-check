@@ -1,0 +1,237 @@
+"use client";
+import { useRef, useState } from "react";
+import { activityTables, remaining } from "@/lib/warehouse/activity";
+import type { Activity } from "@/lib/warehouse/activity";
+import { saveWorkbook } from "@/lib/warehouse/export";
+import { taipei } from "@/lib/warehouse/model";
+import { useWorkspace } from "@/lib/warehouse/useWorkspace";
+import type { UserRole } from "@/lib/types";
+import Camera from "../components/Camera";
+import ImportList from "../components/ImportList";
+import SaveState from "../components/SaveState";
+import {
+  AddItem,
+  ArchiveForm,
+  MovementForm,
+  MoveHistory,
+  PlanForm,
+} from "./EventForms";
+
+export default function EventClient({
+  initial,
+  actor,
+  role,
+}: {
+  initial: Activity;
+  actor: string;
+  role: UserRole;
+}) {
+  const ws = useWorkspace("event", actor, initial),
+    event = ws.data,
+    manage = role === "admin" || role === "manager",
+    write = role !== "viewer" && !event.archived_at;
+  const [query, setQuery] = useState(""),
+    [sku, setSku] = useState(""),
+    [camera, setCamera] = useState(false),
+    [notice, setNotice] = useState("");
+  const [limit, setLimit] = useState(30),
+    editor = useRef<HTMLDivElement>(null),
+    item = event.items.find((i) => i.sku === sku);
+  const found = event.items.filter((i) =>
+    [i.sku, i.name, i.color, i.size, ...i.codes].some((v) =>
+      v.toLowerCase().includes(query.trim().toLowerCase()),
+    ),
+  );
+  const japan = event.items.reduce((n, i) => n + i.japan, 0),
+    tw = event.items.reduce((n, i) => n + i.taiwan, 0),
+    sent = event.items.reduce((n, i) => n + i.returned, 0);
+  function select(id: string) {
+    setSku(id);
+    setCamera(false);
+    setNotice("");
+    requestAnimationFrame(() =>
+      editor.current?.scrollIntoView({ block: "start" }),
+    );
+  }
+  async function download() {
+    try {
+      const latest = await ws.refresh();
+      await saveWorkbook("MINIMUS-本次活動用貨與歸還", activityTables(latest));
+    } catch {
+      setNotice("無法取得活動紀錄，請重新匯出。");
+    }
+  }
+  return (
+    <main className="work">
+      <header className="page-head">
+        <div>
+          <h1>本次活動用貨</h1>
+        </div>
+        <span className="tag">{event.archived_at ? "已封存" : "使用中"}</span>
+      </header>
+      <SaveState {...ws} />
+      <section className="panel">
+        <h2>用貨總數</h2>
+        <dl className="quantities">
+          <div>
+            <dt>日本來貨</dt>
+            <dd>{japan}／19</dd>
+          </div>
+          <div>
+            <dt>台灣取用</dt>
+            <dd>{tw}</dd>
+          </div>
+          <div>
+            <dt>已寄還</dt>
+            <dd>{sent}</dd>
+          </div>
+        </dl>
+        {japan !== 19 && (
+          <p className="muted">請依來貨明細核對，目前登記 {japan} 件。</p>
+        )}
+        <div className="actions">
+          <button onClick={() => void download()} disabled={ws.locked}>
+            匯出活動及歸還 Excel
+          </button>
+          {!!event.items.length && !camera && (
+            <button onClick={() => setCamera(true)}>掃碼找活動商品</button>
+          )}
+        </div>
+      </section>
+      {event.archived_at && (
+        <p className="notice">
+          已於 {taipei(event.archived_at)} 封存 · {event.archived_by}　
+          {event.archive_note}
+        </p>
+      )}
+      {camera && (
+        <Camera
+          paused={false}
+          onClose={() => setCamera(false)}
+          onCode={(code) => {
+            const i = event.items.find((i) => i.codes.includes(code));
+            if (i) select(i.sku);
+            else
+              setNotice("活動清單中找不到條碼 " + code + "，請核對商品 ID。");
+          }}
+        />
+      )}
+      {notice && (
+        <p className="notice warning" role="status">
+          {notice}
+        </p>
+      )}
+      {write && manage && (
+        <details className="panel" open={event.items.length ? undefined : true}>
+          <summary>從試算表加入活動品項</summary>
+          <ImportList
+            mode="event"
+            locked={ws.locked}
+            onStart={(b) => ws.send("import", b)}
+          />
+        </details>
+      )}
+      {write && <AddItem send={ws.send} locked={ws.locked} />}
+      <div ref={editor}>
+        {item && (
+          <section className="panel attention">
+            <div className="bar">
+              <h2>{item.name}</h2>
+              <button onClick={() => setSku("")}>收起品項</button>
+            </div>
+            <p>
+              {item.color || "顏色未提供"} ／ {item.size || "尺寸未提供"}　
+              <span className="mono">{item.sku}</span>
+            </p>
+            <dl className="quantities">
+              <div>
+                <dt>台灣倉庫</dt>
+                <dd>{item.warehouse}</dd>
+              </div>
+              <div>
+                <dt>活動現場</dt>
+                <dd>{item.site}</dd>
+              </div>
+              <div>
+                <dt>尚待歸還</dt>
+                <dd>{remaining(item) ?? "待確認"}</dd>
+              </div>
+            </dl>
+            <p>
+              日本來貨 {item.japan}　台灣取用 {item.taiwan}　預計歸還{" "}
+              {item.planned ?? "待確認"}　實際歸還 {item.returned}
+            </p>
+            {item.note && <p>備註 · {item.note}</p>}
+            {event.resolutions[item.sku] && (
+              <p>結案處理 · {event.resolutions[item.sku]}</p>
+            )}
+            {write && (
+              <>
+                <MovementForm
+                  key={item.sku}
+                  item={item}
+                  send={ws.send}
+                  locked={ws.locked}
+                />
+                <PlanForm
+                  key={item.sku + ":" + item.version}
+                  item={item}
+                  send={ws.send}
+                  locked={ws.locked}
+                />
+              </>
+            )}
+            <MoveHistory
+              key={"history" + item.sku}
+              event={event}
+              item={item}
+              manage={manage}
+              send={ws.send}
+              locked={ws.locked}
+            />
+          </section>
+        )}
+      </div>
+      <section className="panel">
+        <h2>活動品項 · {event.items.length}</h2>
+        <label>
+          搜尋商品
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setLimit(30);
+            }}
+            placeholder="商品 ID、品名或規格"
+          />
+        </label>
+        <ul className="product-list">
+          {found.slice(0, limit).map((i) => (
+            <li key={i.sku}>
+              <div className="bar">
+                <strong>{i.name}</strong>
+                <button onClick={() => select(i.sku)}>查看品項</button>
+              </div>
+              <p>
+                {i.color || "顏色未提供"} ／ {i.size || "尺寸未提供"}　
+                <small>{i.sku}</small>
+              </p>
+              <p>
+                日本 {i.japan} · 台灣 {i.taiwan} · 待還{" "}
+                {remaining(i) ?? "待確認"}
+              </p>
+            </li>
+          ))}
+        </ul>
+        {!found.length && <p>沒有符合的活動品項。</p>}
+        {found.length > limit && (
+          <button onClick={() => setLimit(limit + 30)}>顯示更多</button>
+        )}
+      </section>
+      {write && manage && (
+        <ArchiveForm event={event} send={ws.send} locked={ws.locked} />
+      )}
+    </main>
+  );
+}

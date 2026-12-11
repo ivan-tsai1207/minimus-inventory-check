@@ -3,8 +3,8 @@ import type { ReactNode } from "react";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "服飾條碼入庫 / 盤點系統",
-  description: "一頁式服飾條碼掃描入庫與盤點工具",
+  title: "MINIMUS 庫存盤點",
+  description: "台灣倉庫手機條碼盤點與活動用貨紀錄",
 };
 
 export default function RootLayout({

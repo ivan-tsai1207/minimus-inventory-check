@@ -1,8 +1,10 @@
-import { createClient } from "@/lib/supabase/server";
+import { redirect } from "next/navigation";
+import { workspaceMember } from "@/lib/warehouse/server";
 import MembersClient from "./MembersClient";
 
 export default async function MembersPage() {
-  const supabase = await createClient();
+  const { supabase, role } = await workspaceMember();
+  if (role !== "admin") redirect("/inventory");
   const { data: members } = await supabase
     .from("members")
     .select("*")

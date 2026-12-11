@@ -1,0 +1,204 @@
+import Papa from "papaparse";
+import type { WorkBook } from "xlsx";
+
+export type Cell = { text: string; unsafe?: boolean; subtotal?: boolean };
+export type Grid = Cell[][];
+export const labels = {
+  id: "商品 ID",
+  name: "商品名",
+  color: "顏色",
+  size: "尺寸",
+  barcode: "另列的條碼",
+  expected: "台灣倉庫參考數量",
+  japan: "已收到的日本來貨",
+  taiwan: "已實際取用的台灣貨",
+  planned: "預計歸還日本",
+};
+export type Field = keyof typeof labels;
+export type Columns = Record<Field, number>;
+export type ImportedProduct = {
+  id: string;
+  name: string;
+  color: string;
+  size: string;
+  barcode: string;
+  expected: number | null;
+  japan: number | null;
+  taiwan: number | null;
+  planned: number | null;
+  note: string;
+};
+export type Mode = "inventory" | "event";
+export const fields = (mode: Mode): Field[] => [
+  "id",
+  "name",
+  "color",
+  "size",
+  "barcode",
+  ...(mode === "event"
+    ? (["japan", "taiwan", "planned"] as const)
+    : (["expected"] as const)),
+];
+const known: Record<string, string[]> = {
+  id: ["商品id", "商品コード", "品番", "sku", "productid", "商品代碼"],
+  name: ["商品名", "商品名稱", "品名", "name", "itemname", "アイテム名"],
+  color: ["カラー", "色名", "顏色", "color"],
+  size: ["サイズ", "サイズ名", "尺寸", "size"],
+  barcode: ["バーコード", "barcode", "條碼"],
+};
+const norm = (s: string) => s.toLowerCase().replace(/[\s_-]/g, "");
+export const defaultColumns = (header: Cell[]): Columns =>
+  Object.fromEntries(
+    Object.keys(labels).map((k) => [
+      k,
+      known[k] ? header.findIndex((c) => known[k].includes(norm(c.text))) : -2,
+    ]),
+  ) as Columns;
+export const headerIndex = (grid: Grid) =>
+  Math.max(
+    0,
+    grid.slice(0, 20).findIndex((row) => defaultColumns(row).id >= 0),
+  );
+export function csvGrid(text: string): Grid {
+  const result = Papa.parse<string[]>(text.replace(/^\uFEFF/, ""), {
+    skipEmptyLines: false,
+  });
+  if (result.errors.some((e) => e.code !== "UndetectableDelimiter"))
+    throw Error("CSV 格式不完整，請檢查引號與欄位。");
+  if (result.data.length > 5100 || result.data.some((r) => r.length > 200))
+    throw Error("請選取 5,000 個品項、200 欄以內的清單。");
+  return result.data.map((row) => row.map((v) => ({ text: v.trim() })));
+}
+export async function workbookGrid(book: WorkBook, tab: string): Promise<Grid> {
+  const { utils } = await import("xlsx");
+  const sheet = book.Sheets[tab];
+  if (!sheet?.["!ref"]) return [];
+  const range = utils.decode_range(sheet["!ref"]);
+  if (range.e.r >= 5100 || range.e.c >= 200)
+    throw Error("工作表超過 5,100 列或 200 欄，請另存商品資料範圍。");
+  return Array.from({ length: range.e.r + 1 }, (_, r) =>
+    Array.from({ length: range.e.c + 1 }, (_, c) => {
+      const cell = sheet[utils.encode_cell({ r, c })];
+      if (!cell) return { text: "" };
+      // SheetJS shortens long General-format numbers for display even when the stored integer is exact.
+      // Preserve explicit text/zero-padding; reject numeric identifiers beyond Excel's reliable precision.
+      const numeric = cell.t === "n",
+        general = !cell.z || /^general$/i.test(String(cell.z));
+      const unsafe =
+        numeric &&
+        (!Number.isSafeInteger(cell.v) ||
+          Math.abs(cell.v) > 999999999999999 ||
+          /e[+-]0/i.test(String(cell.z)));
+      const value = numeric && general && !unsafe ? cell.v : (cell.w ?? cell.v);
+      return {
+        text: String(value ?? "").trim(),
+        unsafe,
+        subtotal:
+          typeof cell.f === "string" && /^(?:SUM|SUBTOTAL)\s*\(/i.test(cell.f),
+      };
+    }),
+  );
+}
+export const quantityPrompt = "請逐欄選擇數量來源，或選「未提供」。";
+export function preview(grid: Grid, at: number, cols: Columns, mode: Mode) {
+  const errors: string[] = [],
+    warnings: string[] = [],
+    items: ImportedProduct[] = [];
+  if (!grid[at] || cols.id < 0 || cols.name < 0)
+    errors.push("請選擇商品 ID 與商品名欄。");
+  const selected = fields(mode)
+    .filter((k) => cols[k] >= 0 && k !== "barcode")
+    .map((k) => cols[k]);
+  if (new Set(selected).size !== selected.length)
+    errors.push("同一欄不能同時表示兩種資料。");
+  if (errors.length) return { errors, warnings, items };
+  if (fields(mode).some((k) => cols[k] === -2)) errors.push(quantityPrompt);
+  let missingSpecs = 0;
+  const ids = new Set<string>(),
+    codes = new Map<string, string>();
+  grid.slice(at + 1).forEach((row, offset) => {
+    if (row.every((cell) => !cell.text)) return;
+    const n = at + 2 + offset,
+      read = (k: Field) => row[cols[k]]?.text.trim() || "";
+    const id = read("id"),
+      name = read("name"),
+      barcode = read("barcode");
+    if (!id && !name) {
+      const filled = row.filter((c) => c.text),
+        labelled = filled.some((c) =>
+          /^(?:合計|総計|合計数|total)$/i.test(c.text),
+        );
+      if (labelled || (filled.length && filled.every((c) => c.subtotal))) {
+        warnings.push("第 " + n + " 列為合計列，未列入商品。");
+        return;
+      }
+    }
+    if (!id || !name) {
+      errors.push("第 " + n + " 列缺少商品 ID 或商品名。");
+      return;
+    }
+    if (ids.has(id)) errors.push("第 " + n + " 列商品 ID 重複：" + id);
+    ids.add(id);
+    for (const k of ["id", "barcode"] as const) {
+      const tag = read(k);
+      if (!tag) continue;
+      if (
+        row[cols[k]]?.unsafe ||
+        /^[+-]?\d+(\.\d+)?e[+-]?\d+$/i.test(tag) ||
+        tag.length > 200
+      )
+        errors.push(
+          "第 " +
+            n +
+            " 列的 " +
+            labels[k] +
+            " 精度或格式有疑慮，請從原始文字核對。",
+        );
+      if (codes.has(tag) && codes.get(tag) !== id)
+        errors.push("第 " + n + " 列條碼對應到多個品項：" + tag);
+      codes.set(tag, id);
+    }
+    let note = "";
+    function qty(k: "expected" | "japan" | "taiwan" | "planned") {
+      const raw = read(k);
+      if (!raw) return null;
+      const value = /^\d{1,3}(,\d{3})+$/.test(raw)
+        ? raw.replaceAll(",", "")
+        : raw;
+      if (/^\d+$/.test(value) && Number(value) <= 2147483647)
+        return Number(value);
+      if (k === "planned" && !/^[\s\d.,+−–-]+$/.test(raw)) {
+        note = raw;
+        warnings.push(
+          "第 " + n + " 列歸還註記「" + raw + "」將保留，件數待確認。",
+        );
+      } else
+        errors.push("第 " + n + " 列的「" + labels[k] + "」需為非負整數。");
+      return null;
+    }
+    if (!read("size") || !read("color")) missingSpecs++;
+    items.push({
+      id,
+      name,
+      color: read("color"),
+      size: read("size"),
+      barcode,
+      expected: qty("expected"),
+      japan: qty("japan"),
+      taiwan: qty("taiwan"),
+      planned: qty("planned"),
+      note,
+    });
+  });
+  if (!items.length || items.length > 5000)
+    errors.push("清單需包含 1 至 5,000 個品項。");
+  if (missingSpecs)
+    warnings.push(
+      missingSpecs +
+        " 個品項缺少顏色或尺寸。" +
+        (mode === "inventory"
+          ? "可在盤點時核對吊牌補填。"
+          : "請確認來源欄位。"),
+    );
+  return { items, errors, warnings };
+}

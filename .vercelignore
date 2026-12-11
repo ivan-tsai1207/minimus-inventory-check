@@ -3,3 +3,9 @@
 node_modules
 .tools
 *.log
+.claude
+.env*.local
+.next-test
+對話封存
+docs/SDD-手機庫存盤點與活動用貨-v1.0.md
+tests

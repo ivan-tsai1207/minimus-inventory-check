@@ -1,17 +1,14 @@
 import { notFound } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { snapshot } from "@/lib/warehouse/server";
 import HistoryDetailClient from "./HistoryDetailClient";
-
-export default async function HistoryDetailPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function HistoryDetail({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
   const { id } = await params;
-  const supabase = await createClient();
-  const { data: session } = await supabase
-    .from("inventory_sessions")
-    .select("*, inventory_rows(*)")
-    .eq("id", id)
-    .single();
-
-  if (!session) notFound();
-
-  return <HistoryDetailClient session={session} />;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
+  const s = await snapshot("inventory", id);
+  if (!s) notFound();
+  return <HistoryDetailClient session={s} />;
 }
