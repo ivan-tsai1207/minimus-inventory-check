@@ -32,7 +32,9 @@ try {
     ["/api/workspace/inventory", 403],
     ["/api/workspace/event", 403],
   ]) {
-    const response = await ctx.request.get(app.base + path, { maxRedirects: 0 });
+    const response = await ctx.request.get(app.base + path, {
+      maxRedirects: 0,
+    });
     assert.equal(response.status(), status, path);
     assert.ok((await response.json()).error, path);
   }
@@ -41,7 +43,7 @@ try {
   page.on("console", (m) => {
     if (m.text().startsWith("MINIMUS camera")) console.log(m.text());
   });
-  // Generate a valid EAN-13 on a moving video stream, exercising the actual bundled decoder.
+  // Render EAN-13 and Code 39 tags on a video stream for the actual bundled decoder.
   function installCamera() {
     const L = [
       "0001101",
@@ -77,13 +79,41 @@ try {
             throw new DOMException("Mock permission denied", "NotAllowedError");
           const canvas = document.createElement("canvas");
           canvas.width = 640;
-          canvas.height = 360;
+          canvas.height = window.testLandscapeCamera ? 360 : 960;
           const g = canvas.getContext("2d");
           function draw() {
             g.fillStyle = "white";
-            g.fillRect(0, 0, 640, 360);
+            g.fillRect(0, 0, canvas.width, canvas.height);
             const n = window.testTag;
             if (!n) return;
+            if (window.testCode39) {
+              // Code 39 uses nine alternating bars/spaces per symbol; a set bit is wide.
+              const digits = [
+                0x034, 0x121, 0x061, 0x160, 0x031, 0x130, 0x070, 0x025, 0x124,
+                0x064,
+              ];
+              const symbols = [
+                0x094,
+                ...[...n].map((d) => digits[Number(d)]),
+                0x094,
+              ];
+              g.save();
+              g.translate(canvas.width / 2, canvas.height / 2);
+              g.rotate((-8 * Math.PI) / 180);
+              g.fillStyle = "black";
+              // At a 3:1 ratio each character plus its separator occupies 32 px.
+              let x = -symbols.length * 16;
+              for (const symbol of symbols) {
+                for (let i = 0; i < 9; i++) {
+                  const width = symbol & (1 << (8 - i)) ? 6 : 2;
+                  if (i % 2 === 0) g.fillRect(x, -20, width, 40);
+                  x += width;
+                }
+                x += 2;
+              }
+              g.restore();
+              return;
+            }
             let bits = "101";
             for (let i = 1; i <= 6; i++) {
               const left = L[Number(n[i])];
@@ -96,8 +126,11 @@ try {
             for (let i = 7; i < 13; i++) bits += invert(L[Number(n[i])]);
             bits += "101";
             g.fillStyle = "black";
+            const top = window.testTagOutsideView
+              ? 175
+              : canvas.height / 2 - 60;
             [...bits].forEach((b, i) => {
-              if (b === "1") g.fillRect(128 + i * 4, 72, 4, 215);
+              if (b === "1") g.fillRect(128 + i * 4, top, 4, 120);
             });
           }
           draw();
@@ -205,7 +238,9 @@ try {
   });
   await page.getByRole("button", { name: "重新啟動鏡頭" }).click();
   try {
-    await page.getByText("將一張吊牌對準鏡頭，掃到後移開。").waitFor();
+    await page
+      .getByText("將一張吊牌的條碼橫放在畫面中央，掃到後移開。")
+      .waitFor();
   } catch (error) {
     console.error(
       "Camera startup",
@@ -223,8 +258,28 @@ try {
     throw error;
   }
   const beforeScan = inventoryRequests.length;
+  const viewfinder = await page.locator("video").evaluate((v) => ({
+    sourceIsPortrait: v.videoHeight > v.videoWidth,
+    viewIsWide: v.clientWidth >= v.clientHeight * 1.8,
+    fit: getComputedStyle(v).objectFit,
+  }));
+  assert.deepEqual(viewfinder, {
+    sourceIsPortrait: true,
+    viewIsWide: true,
+    fit: "cover",
+  });
   await page.evaluate(() => {
+    window.testTagOutsideView = true;
     window.testTag = "5901234123457";
+  });
+  await page.waitForTimeout(1100);
+  assert.equal(
+    inventoryRequests.length,
+    beforeScan,
+    "a tag outside the visible crop must not count",
+  );
+  await page.evaluate(() => {
+    window.testTagOutsideView = false;
   });
   await page.getByText("已儲存 1 件", { exact: true }).waitFor();
   assert.deepEqual(
@@ -247,9 +302,13 @@ try {
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
   await page.evaluate(() => {
     window.testTag = "";
+    window.testLandscapeCamera = true;
+    window.testCode39 = true;
   });
   await page.getByRole("button", { name: "重新啟動鏡頭" }).click();
-  await page.getByText("將一張吊牌對準鏡頭，掃到後移開。").waitFor();
+  await page
+    .getByText("將一張吊牌的條碼橫放在畫面中央，掃到後移開。")
+    .waitFor();
   let lost = false;
   await page.route("**/api/workspace/inventory", async (route) => {
     if (!lost && route.request().method() === "POST") {

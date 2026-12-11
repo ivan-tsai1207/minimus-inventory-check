@@ -2,7 +2,67 @@
 import { useEffect, useRef, useState } from "react";
 import { presentationGate } from "@/lib/warehouse/scanner";
 
-const readyHint = "將一張吊牌對準鏡頭，掃到後移開。";
+const readyHint = "將一張吊牌的條碼橫放在畫面中央，掃到後移開。";
+const readingAngles = [0, 8, -8];
+
+function drawViewfinder(
+  video: HTMLVideoElement,
+  ctx: CanvasRenderingContext2D,
+) {
+  const { videoWidth, videoHeight, clientWidth, clientHeight } = video;
+  if (!videoWidth || !videoHeight || !clientWidth || !clientHeight)
+    return false;
+
+  // Match the centered object-fit: cover preview, including after a phone rotates.
+  const scale = Math.max(clientWidth / videoWidth, clientHeight / videoHeight);
+  const cropWidth = clientWidth / scale;
+  const cropHeight = clientHeight / scale;
+  const width = Math.min(1280, Math.round(cropWidth));
+  const height = Math.max(1, Math.round((width * cropHeight) / cropWidth));
+  const canvas = ctx.canvas;
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
+  }
+  ctx.drawImage(
+    video,
+    (videoWidth - cropWidth) / 2,
+    (videoHeight - cropHeight) / 2,
+    cropWidth,
+    cropHeight,
+    0,
+    0,
+    width,
+    height,
+  );
+  return true;
+}
+
+function rotateFrame(
+  source: HTMLCanvasElement,
+  ctx: CanvasRenderingContext2D,
+  degrees: number,
+) {
+  const angle = (degrees * Math.PI) / 180;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const { width, height } = source;
+  const canvas = ctx.canvas;
+  const rotatedWidth = Math.ceil(width * cos + height * Math.abs(sin));
+  const rotatedHeight = Math.ceil(height * cos + width * Math.abs(sin));
+  if (canvas.width !== rotatedWidth || canvas.height !== rotatedHeight) {
+    canvas.width = rotatedWidth;
+    canvas.height = rotatedHeight;
+  }
+  ctx.fillStyle = "white";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.save();
+  ctx.setTransform(cos, sin, -sin, cos, canvas.width / 2, canvas.height / 2);
+  ctx.drawImage(source, -width / 2, -height / 2);
+  ctx.restore();
+  return canvas;
+}
+
 export default function Camera({
   onCode,
   paused,
@@ -79,7 +139,11 @@ export default function Camera({
         const reader = new BrowserMultiFormatReader(),
           canvas = document.createElement("canvas");
         const ctx = canvas.getContext("2d", { willReadFrequently: true });
-        if (!ctx) throw Error();
+        const rotated = document
+          .createElement("canvas")
+          .getContext("2d", { willReadFrequently: true });
+        if (!ctx || !rotated) throw Error();
+        let angleIndex = 0;
         const track = stream.getVideoTracks()[0];
         track.onended = () => {
           if (!ended) {
@@ -92,25 +156,23 @@ export default function Camera({
           if (ended) return;
           if (
             player.readyState >= 2 &&
-            player.videoWidth &&
             !hold.current &&
-            !document.hidden
+            !document.hidden &&
+            drawViewfinder(player, ctx!)
           ) {
-            const w = player.videoWidth,
-              h = player.videoHeight;
-            const width = Math.min(1000, w),
-              height = Math.round((h * width) / w);
-            if (canvas.width !== width || canvas.height !== height) {
-              canvas.width = width;
-              canvas.height = height;
-            }
-            ctx!.drawImage(player, 0, 0, canvas.width, canvas.height);
             let code: string | null = null;
             try {
-              code = reader.decodeFromCanvas(canvas).getText().trim() || null;
+              const degrees = readingAngles[angleIndex];
+              const frameToRead = degrees
+                ? rotateFrame(canvas, rotated!, degrees)
+                : canvas;
+              code =
+                reader.decodeFromCanvas(frameToRead).getText().trim() || null;
             } catch {
               /* No readable tag in this frame. */
             }
+            // Try just one angle per frame and stay on the one that reads this tag.
+            if (!code) angleIndex = (angleIndex + 1) % readingAngles.length;
             if (accept(code, performance.now()) && code) onRead.current(code);
           }
           timer = setTimeout(frame, 110);
@@ -150,14 +212,9 @@ export default function Camera({
           收起鏡頭
         </button>
       </div>
-      <video
-        ref={video}
-        autoPlay
-        muted
-        playsInline
-        aria-label="後鏡頭畫面"
-        hidden={!enabled}
-      />
+      <div className="camera-viewfinder" hidden={!enabled}>
+        <video ref={video} autoPlay muted playsInline aria-label="後鏡頭畫面" />
+      </div>
       <p role="status">
         {paused
           ? "掃碼已暫停，請先處理下方提示。"
