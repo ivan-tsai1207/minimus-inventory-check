@@ -49,6 +49,14 @@ TEST_ENGINE=webkit npm run test:mobile
 
 ## 測試環境與發布
 
+### 正式發布順序
+
+1. 用 `git push` 將預定發布的提交推到 GitHub 專案分支，並用 `git ls-remote origin refs/heads/<分支名稱>` 確認遠端提交 SHA 與預定發布的版本一致。
+2. 針對該 SHA 執行建置、測試及本次變更需要的驗收。若有修正，先把新提交推到 GitHub，再驗證新版本。
+3. 驗證通過後，才套用該提交所需的正式資料庫遷移，並將同一個 SHA 的網站部署至 Vercel 正式站。發布後記錄 GitHub 提交連結與正式網址，方便核對。
+
+### 測試環境設定
+
 在獨立的 HTTPS 測試環境，依 `.env.local.example` 填入該環境的 Supabase 連線，設定一位可登入並在 `members` 中啟用的測試帳號。全新空白測試庫先使用 `supabase/schema.sql` 建立舊版基線。已存在的資料庫須先比對結構與既有遷移紀錄，再依序套用尚未執行的檔案。
 
 1. `supabase/migrations/2026121201_warehouse.sql` 增加盤點快照、儲存核對與寫入權限。
