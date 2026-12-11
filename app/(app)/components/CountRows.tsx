@@ -6,6 +6,7 @@ import {
   difference,
   matches,
   pendingReview,
+  referenceLocations,
   signed,
 } from "@/lib/warehouse/model";
 import type { Count, CountRow } from "@/lib/warehouse/model";
@@ -62,10 +63,12 @@ export function ProductTitle({ row }: { row: CountRow }) {
 }
 export function CountRows({
   rows,
+  sourceMapping,
   onEdit,
   locked = false,
 }: {
   rows: CountRow[];
+  sourceMapping: Count["source_mapping"];
   onEdit?: (r: CountRow) => void;
   locked?: boolean;
 }) {
@@ -80,6 +83,7 @@ export function CountRows({
         (filter === "有差異" && (difference(r) ?? 0) !== 0) ||
         (filter === "待確認" && pendingReview(r))),
   );
+  const locations = referenceLocations(sourceMapping);
   return (
     <section className="panel">
       <div className="bar">
@@ -137,6 +141,17 @@ export function CountRows({
                 <dd>{signed(difference(r))}</dd>
               </div>
             </dl>
+            {locations.names.length > 0 && (
+              <small>
+                各地參考 ·{" "}
+                {locations.names
+                  .map((name) => {
+                    const qty = locations.quantity(r.product_id, name);
+                    return name + " " + (qty === null ? "未填" : qty + " 件");
+                  })
+                  .join(" ／ ")}
+              </small>
+            )}
             {r.note && <p>備註 · {r.note}</p>}
             {(r.counted || r.last_edited_at) && <RowLog id={r.id} />}
             {onEdit && (

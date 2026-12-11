@@ -209,6 +209,7 @@ export default function InventoryClient({
             <>
               <CountRows
                 rows={rows}
+                sourceMapping={s.source_mapping}
                 onEdit={role === "viewer" ? undefined : editItem}
                 locked={ws.locked || !!unknown}
               />

@@ -197,7 +197,12 @@ export default function ImportList({
           : new Date().toISOString(),
         source,
         sheet: tab,
-        mapping: { headerRow: at + 1, lastRow: end, ...mapping },
+        mapping: {
+          headerRow: at + 1,
+          lastRow: end,
+          ...mapping,
+          ...parsed.locationMapping,
+        },
         items: parsed.items,
         location,
       });
@@ -322,6 +327,12 @@ export default function ImportList({
             {!!parsed.items.length && (
               <>
                 <h3>預覽 · {parsed.items.length} 個品項</h3>
+                {parsed.locationMapping.locationColumns && (
+                  <p>
+                    各地參考 ·{" "}
+                    {parsed.locationMapping.locationColumns.join(" ／ ")}
+                  </p>
+                )}
                 <ul className="preview">
                   {parsed.items.slice(0, 3).map((p, i) => (
                     <li key={i}>

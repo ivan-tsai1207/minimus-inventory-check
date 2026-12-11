@@ -104,6 +104,25 @@ export function preview(grid: Grid, at: number, cols: Columns, mode: Mode) {
   const errors: string[] = [],
     warnings: string[] = [],
     items: ImportedProduct[] = [];
+  const storeColumns = new Map<string, number>();
+  // This sheet labels the stores one row above the stock quantity headers.
+  if (mode === "inventory" && at > 0) {
+    grid[at - 1]?.forEach(({ text }, index) => {
+      const name = text.match(/^店舗\s*[:：]\s*(JPass|ZENLET)$/)?.[1];
+      if (!name || !/在庫(?:数|量)?$/.test(grid[at]?.[index]?.text || ""))
+        return;
+      if (storeColumns.has(name))
+        errors.push(name + " 有多個庫存欄，請核對來源。");
+      storeColumns.set(name, index);
+    });
+  }
+  const locationQuantities: Record<
+    string,
+    Record<string, number | null>
+  > = Object.create(null);
+  const locationMapping = storeColumns.size
+    ? { locationColumns: [...storeColumns.keys()], locationQuantities }
+    : {};
   if (!grid[at] || cols.id < 0 || cols.name < 0)
     errors.push("請選擇商品 ID 與商品名欄。");
   const selected = fields(mode)
@@ -111,7 +130,7 @@ export function preview(grid: Grid, at: number, cols: Columns, mode: Mode) {
     .map((k) => cols[k]);
   if (new Set(selected).size !== selected.length)
     errors.push("同一欄不能同時表示兩種資料。");
-  if (errors.length) return { errors, warnings, items };
+  if (errors.length) return { errors, warnings, items, locationMapping };
   if (fields(mode).some((k) => cols[k] === -2)) errors.push(quantityPrompt);
   let missingSpecs = 0;
   const ids = new Set<string>(),
@@ -159,22 +178,31 @@ export function preview(grid: Grid, at: number, cols: Columns, mode: Mode) {
       codes.set(tag, id);
     }
     let note = "";
-    function qty(k: "expected" | "japan" | "taiwan" | "planned") {
-      const raw = read(k);
+    function parseQuantity(raw: string, label: string, allowNote = false) {
       if (!raw) return null;
       const value = /^\d{1,3}(,\d{3})+$/.test(raw)
         ? raw.replaceAll(",", "")
         : raw;
       if (/^\d+$/.test(value) && Number(value) <= 2147483647)
         return Number(value);
-      if (k === "planned" && !/^[\s\d.,+−–-]+$/.test(raw)) {
+      if (allowNote && !/^[\s\d.,+−–-]+$/.test(raw)) {
         note = raw;
         warnings.push(
           "第 " + n + " 列歸還註記「" + raw + "」將保留，件數待確認。",
         );
-      } else
-        errors.push("第 " + n + " 列的「" + labels[k] + "」需為非負整數。");
+      } else errors.push("第 " + n + " 列的「" + label + "」需為非負整數。");
       return null;
+    }
+    function qty(k: "expected" | "japan" | "taiwan" | "planned") {
+      return parseQuantity(read(k), labels[k], k === "planned");
+    }
+    if (storeColumns.size) {
+      locationQuantities[id] = Object.fromEntries(
+        [...storeColumns].map(([store, index]) => [
+          store,
+          parseQuantity(row[index]?.text.trim() || "", store),
+        ]),
+      );
     }
     if (!read("size") || !read("color")) missingSpecs++;
     items.push({
@@ -200,5 +228,5 @@ export function preview(grid: Grid, at: number, cols: Columns, mode: Mode) {
           ? "可在盤點時核對吊牌補填。"
           : "請確認來源欄位。"),
     );
-  return { items, errors, warnings };
+  return { items, errors, warnings, locationMapping };
 }

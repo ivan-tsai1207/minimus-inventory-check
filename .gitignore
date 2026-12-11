@@ -9,3 +9,4 @@ dist
 .tools
 tsconfig.tsbuildinfo
 .env*.local
+.local-inventory/

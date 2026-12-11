@@ -12,10 +12,13 @@ export async function localApp({
   port = 0,
   apiPort = 0,
   verbose = false,
+  dataDir,
+  credentials,
+  initialize,
 } = {}) {
-  const db = await database(),
-    email = "test@example.invalid",
-    password = randomBytes(8).toString("hex");
+  const email = credentials?.email || "test@example.invalid",
+    password = credentials?.password || randomBytes(8).toString("hex");
+  let db;
   const user = {
     id: userId,
     email,
@@ -36,7 +39,11 @@ export async function localApp({
     const url = new URL(req.url, "http://127.0.0.1"),
       path = url.pathname;
     const cors = {
-      "Access-Control-Allow-Origin": "http://127.0.0.1:" + port,
+      "Access-Control-Allow-Origin":
+        req.headers.origin === "http://localhost:" + port
+          ? req.headers.origin
+          : "http://127.0.0.1:" + port,
+      Vary: "Origin",
       "Access-Control-Allow-Headers":
         req.headers["access-control-request-headers"] ||
         "authorization, apikey, content-type, x-client-info, x-supabase-api-version",
@@ -180,7 +187,22 @@ export async function localApp({
       );
     }
   });
-  await new Promise((resolve) => api.listen(apiPort, "127.0.0.1", resolve));
+  // A durable directory owns one persisted API port. Bind it before opening its single-process DB.
+  await new Promise((resolve, reject) => {
+    api.once("error", reject);
+    api.listen(apiPort, "127.0.0.1", () => {
+      api.off("error", reject);
+      resolve();
+    });
+  });
+  try {
+    db = await database(undefined, { dataDir, email });
+    if (initialize) await initialize(db);
+  } catch (error) {
+    if (db) await db.close();
+    await new Promise((resolve) => api.close(resolve));
+    throw error;
+  }
   if (!port) {
     const reserve = http.createServer();
     await new Promise((resolve) => reserve.listen(0, "127.0.0.1", resolve));
@@ -250,7 +272,7 @@ export async function localApp({
     for (let i = 0; i < 120; i++) {
       if (proc.exitCode !== null) throw Error(log);
       try {
-        if ((await fetch(base + "/login")).ok)
+        if (log.includes("Ready in") && (await fetch(base + "/login")).ok)
           return { base, email, password, close, db, logs: () => log };
       } catch {}
       await new Promise((r) => setTimeout(r, 250));

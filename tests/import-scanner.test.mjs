@@ -10,6 +10,35 @@ import {
 } from "../lib/warehouse/import.ts";
 import { presentationGate } from "../lib/warehouse/scanner.ts";
 const XLSX = createRequire(import.meta.url)("xlsx");
+test("盤點依店舗表頭保存個別地點數，保留零和空白", () => {
+  const grid = csvGrid(
+    ",,,店舗：JPass,店舗：ZENLET\n商品ID,商品名,棚卸在庫,棚卸在庫,棚卸在庫\n001,外套,2,2,\n002,襯衫,0,0,0",
+  );
+  const row = headerIndex(grid),
+    cols = { ...defaultColumns(grid[row]), expected: 2 };
+  const result = preview(grid, row, cols, "inventory");
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(
+    result.items.map((x) => x.expected),
+    [2, 0],
+  );
+  assert.deepEqual(result.locationMapping.locationColumns, ["JPass", "ZENLET"]);
+  assert.deepEqual(result.locationMapping.locationQuantities["001"], {
+    JPass: 2,
+    ZENLET: null,
+  });
+  assert.deepEqual(result.locationMapping.locationQuantities["002"], {
+    JPass: 0,
+    ZENLET: 0,
+  });
+  grid[2][3].text = "-1";
+  assert.ok(
+    preview(grid, row, cols, "inventory").errors.some((message) =>
+      message.includes("JPass"),
+    ),
+  );
+  assert.deepEqual(preview(grid, row, cols, "event").locationMapping, {});
+});
 test("兩列日文表頭、保留文字 ID、明選來源、未提供和歸還註記", () => {
   const grid = csvGrid(
     ",,,日本,台灣\n商品ID,商品名,カラー,在庫数,在庫数,帰還\n000012345678901234,外套,BK,19,0,返却希望\n00002,褲子,NV,3,,1",

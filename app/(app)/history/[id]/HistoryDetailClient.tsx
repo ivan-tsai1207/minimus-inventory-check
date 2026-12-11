@@ -21,7 +21,7 @@ export default function HistoryDetailClient({
         </div>
       </header>
       <ExportCount s={s} />
-      <CountRows rows={s.rows} />
+      <CountRows rows={s.rows} sourceMapping={s.source_mapping} />
     </main>
   );
 }

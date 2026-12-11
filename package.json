@@ -9,7 +9,8 @@
     "lint": "next lint",
     "test": "node --test tests/*.test.mjs",
     "test:mobile": "node tests/mobile-flow.mjs",
-    "preview:local": "node tests/preview.mjs"
+    "preview:local": "node tests/preview.mjs",
+    "inventory:local": "node tests/inventory-local.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.10.3",

@@ -1,4 +1,10 @@
-import { countLabel, countState, difference, taipei } from "./model";
+import {
+  countLabel,
+  countState,
+  difference,
+  referenceLocations,
+  taipei,
+} from "./model";
 import type { Count } from "./model";
 export type Table = { name: string; rows: (string | number | null)[][] };
 export async function saveWorkbook(filename: string, tables: Table[]) {
@@ -24,6 +30,12 @@ export async function saveWorkbook(filename: string, tables: Table[]) {
   });
 }
 export function countTables(s: Count): Table[] {
+  const locations = referenceLocations(s.source_mapping);
+  const columnMapping = Object.fromEntries(
+    Object.entries(s.source_mapping).filter(
+      ([key]) => key !== "locationQuantities",
+    ),
+  );
   return [
     {
       name: "盤點摘要",
@@ -37,7 +49,7 @@ export function countTables(s: Count): Table[] {
         ["結束人", s.closed_by],
         ["資料來源", s.sheet_url],
         ["分頁", s.sheet_name],
-        ["欄位對應", JSON.stringify(s.source_mapping)],
+        ["欄位對應", JSON.stringify(columnMapping)],
         [
           "已盤／總品項",
           s.rows.filter((r) => r.counted).length + " / " + s.rows.length,
@@ -62,6 +74,7 @@ export function countTables(s: Count): Table[] {
           "原始狀態",
           "確認狀態",
           "另列條碼",
+          ...locations.names.map((name) => name + " 參考數量"),
         ],
         ...s.rows.map((r) => [
           r.product_id,
@@ -78,6 +91,9 @@ export function countTables(s: Count): Table[] {
           r.status,
           r.confirm_status,
           r.codes.join("\n") || null,
+          ...locations.names.map((name) =>
+            locations.quantity(r.product_id, name),
+          ),
         ]),
       ],
     },

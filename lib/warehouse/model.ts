@@ -21,6 +21,26 @@ export type Count = {
   closed_by: string | null;
   rows: CountRow[];
 };
+export const stockLocations = ["JPass", "ZENLET"] as const;
+export function referenceLocations(mapping: Count["source_mapping"]) {
+  const columns = mapping.locationColumns;
+  const quantities = mapping.locationQuantities;
+  const names = stockLocations.filter(
+    (name) => Array.isArray(columns) && columns.includes(name),
+  );
+  function quantity(sku: string, name: (typeof stockLocations)[number]) {
+    if (!quantities || typeof quantities !== "object") return null;
+    const row = (quantities as Record<string, unknown>)[sku];
+    if (!row || typeof row !== "object") return null;
+    const value = (row as Record<string, unknown>)[name];
+    return typeof value === "number" &&
+      Number.isSafeInteger(value) &&
+      value >= 0
+      ? value
+      : null;
+  }
+  return { names, quantity };
+}
 export const pendingReview = (r: CountRow) =>
   r.is_new && r.confirm_status !== "confirmed";
 export const difference = (r: CountRow) =>

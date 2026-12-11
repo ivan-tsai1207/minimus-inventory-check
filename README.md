@@ -13,6 +13,16 @@ npm run preview:local
 
 示範商品可用 `DEMO-001` 手動辨識。結束示範時按 Ctrl+C。每次啟動都使用新的虛構商品及暫存資料庫。
 
+## 在 Mac 重開已保存的庫存
+
+從專案資料夾執行以下指令，即可繼續使用這台 Mac 上已匯入的庫存和盤點進度。
+
+```sh
+npm run inventory:local -- --data-dir .local-inventory/warehouse
+```
+
+開啟 [本機庫存盤點](http://127.0.0.1:60213/inventory)。登入資料保存在 `.local-inventory/warehouse/credentials.json`。備份時先關閉服務，再備份整個 `.local-inventory` 資料夾。
+
 ## 現場流程
 
 1. 管理員或主管載入 Google Sheets，或上傳 Excel／CSV。核對分頁、商品欄位、數量來源、商品預覽及台灣時間後建立盤點。

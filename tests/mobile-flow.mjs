@@ -135,7 +135,7 @@ try {
     throw e;
   }
   const csv =
-    ",,,日本,台灣\n商品ID,商品名,カラー,サイズ,在庫数,バーコード\n000012345678901234,測試外套,BK,M,2,5901234123457\n00002,測試襯衫,WH,L,,";
+    ",,,日本,台灣,,店舗：JPass,店舗：ZENLET\n商品ID,商品名,カラー,サイズ,在庫数,バーコード,棚卸在庫,棚卸在庫\n000012345678901234,測試外套,BK,M,2,5901234123457,0,2\n00002,測試襯衫,WH,L,,,0,";
   await page.locator('input[type="file"]').setInputFiles({
     name: "warehouse.csv",
     mimeType: "text/csv",
@@ -149,6 +149,7 @@ try {
   await page
     .getByRole("button", { name: "確認清單並開始盤點", exact: true })
     .click();
+  await page.getByText("各地參考 · JPass 0 件 ／ ZENLET 2 件").waitFor();
   await page.evaluate(installCamera);
   await page.evaluate(() => {
     window.testDenyCamera = true;
@@ -223,6 +224,7 @@ try {
   await page.getByRole("link", { name: "盤點紀錄", exact: true }).click();
   await page.getByRole("link", { name: "台灣倉庫盤點", exact: true }).click();
   const firstProduct = page.locator(".product-list li").first();
+  await page.getByText("各地參考 · JPass 0 件 ／ ZENLET 未填").waitFor();
   await firstProduct.getByText("查看操作紀錄").click();
   await firstProduct.getByText("掃碼", { exact: true }).first().waitFor();
   assert.equal(
@@ -241,6 +243,20 @@ try {
   assert.equal(sheet.G3, undefined);
   assert.equal(sheet.N2.v, "5901234123457");
   assert.equal(sheet.N2.t, "s");
+  assert.equal(sheet.O1.v, "JPass 參考數量");
+  assert.equal(sheet.P1.v, "ZENLET 參考數量");
+  assert.deepEqual(
+    [sheet.O2.v, sheet.P2.v, sheet.O3.v, sheet.P3],
+    [0, 2, 0, undefined],
+  );
+  const summary = xlsx.utils.sheet_to_json(book.Sheets["盤點摘要"], {
+    header: 1,
+  });
+  assert.ok(
+    !summary
+      .find(([field]) => field === "欄位對應")[1]
+      .includes("locationQuantities"),
+  );
   console.log(
     "PASS mobile flow: real EAN decoded from synthetic video, held tag, lost acknowledgement/reload, zero count, history and Excel.",
   );
