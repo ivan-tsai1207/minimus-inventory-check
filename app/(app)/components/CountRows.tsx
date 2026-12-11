@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   countLabel,
   countState,
@@ -75,22 +75,29 @@ export function CountRows({
   const [query, setQuery] = useState(""),
     [filter, setFilter] = useState("全部"),
     [limit, setLimit] = useState(35);
-  const filtered = rows.filter(
-    (r) =>
-      matches(r, query) &&
-      (filter === "全部" ||
-        (filter === "未盤點" && !r.counted) ||
-        (filter === "有差異" && (difference(r) ?? 0) !== 0) ||
-        (filter === "待確認" && pendingReview(r))),
+  const filtered = useMemo(
+    () =>
+      rows.filter(
+        (r) =>
+          (!query.trim() || matches(r, query)) &&
+          (filter === "全部" ||
+            (filter === "未盤點" && !r.counted) ||
+            (filter === "有差異" && (difference(r) ?? 0) !== 0) ||
+            (filter === "待確認" && pendingReview(r))),
+      ),
+    [rows, query, filter],
   );
-  const locations = referenceLocations(sourceMapping);
+  const locations = useMemo(
+    () => referenceLocations(sourceMapping),
+    [sourceMapping],
+  );
   return (
-    <section className="panel">
+    <section className="panel stock-panel">
       <div className="bar">
         <h2>商品明細</h2>
         <span className="muted">{filtered.length} 個品項</span>
       </div>
-      <div className="inline">
+      <div className="inline stock-filters">
         <label>
           搜尋商品
           <input
@@ -118,15 +125,24 @@ export function CountRows({
           </select>
         </label>
       </div>
-      <ul className="product-list">
+      <ul
+        className={
+          onEdit
+            ? "product-list stock-list editable"
+            : "product-list stock-list"
+        }
+      >
         {filtered.slice(0, limit).map((r) => (
-          <li key={r.id}>
-            <div className="bar">
-              <ProductTitle row={r} />
-              <span className={"tag " + (pendingReview(r) ? "warn" : "")}>
-                {countState(r)}
-              </span>
-            </div>
+          <li key={r.id} className="stock-row">
+            <ProductTitle row={r} />
+            <span
+              className={
+                "tag stock-status " +
+                (pendingReview(r) ? "warn" : r.counted ? "live" : "")
+              }
+            >
+              {countState(r)}
+            </span>
             <dl className="quantities">
               <div>
                 <dt>參考</dt>
@@ -142,7 +158,7 @@ export function CountRows({
               </div>
             </dl>
             {locations.names.length > 0 && (
-              <small>
+              <small className="location-stock">
                 各地參考 ·{" "}
                 {locations.names
                   .map((name) => {
@@ -152,10 +168,14 @@ export function CountRows({
                   .join(" ／ ")}
               </small>
             )}
-            {r.note && <p>備註 · {r.note}</p>}
+            {r.note && <p className="stock-note">備註 · {r.note}</p>}
             {(r.counted || r.last_edited_at) && <RowLog id={r.id} />}
             {onEdit && (
-              <button disabled={locked} onClick={() => onEdit(r)}>
+              <button
+                className="stock-edit"
+                disabled={locked}
+                onClick={() => onEdit(r)}
+              >
                 {pendingReview(r) ? "核對商品" : "修改數量或備註"}
               </button>
             )}

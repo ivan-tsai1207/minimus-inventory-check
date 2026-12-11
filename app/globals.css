@@ -5,7 +5,6 @@
 @tailwind components;
 @tailwind utilities;
 
-@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
 
 :root {
   --bg: #FAFAF7;
@@ -49,8 +48,8 @@
   --shadow-2: 0 4px 12px rgba(20,17,13,0.06), 0 2px 4px rgba(20,17,13,0.04);
   --shadow-pop: 0 16px 48px rgba(20,17,13,0.18), 0 4px 12px rgba(20,17,13,0.08);
 
-  --font-sans: "Noto Sans TC", "Helvetica Neue", Arial, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-sans: system-ui, -apple-system, "PingFang TC", "Microsoft JhengHei", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 
 *, *::before, *::after { box-sizing: border-box; }

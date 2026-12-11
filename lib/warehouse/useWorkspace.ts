@@ -2,6 +2,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Domain } from "./server";
 
+// A client-side return to a previously opened workspace can reuse Next's route cache.
+const openedWorkspaces = new Set<string>();
 type Command = {
   key: string;
   action: string;
@@ -22,6 +24,7 @@ export function useWorkspace<T>(domain: Domain, actor: string, initial: T) {
     [online, setOnline] = useState(true),
     [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
+  const [revisit] = useState(() => openedWorkspaces.has(prefix));
   const queue = useRef<Command[]>([]),
     running = useRef(false),
     blocked = useRef(false),
@@ -63,6 +66,9 @@ export function useWorkspace<T>(domain: Domain, actor: string, initial: T) {
       blocked.current = false;
       setBusy(true);
       setError("");
+      const needsReceipt = new Set(
+        checkReceipt ? queue.current.map((i) => i.key) : [],
+      );
       try {
         if (checkReceipt && !queue.current.length) {
           await refresh();
@@ -72,15 +78,16 @@ export function useWorkspace<T>(domain: Domain, actor: string, initial: T) {
           const item = queue.current[0];
           if (!navigator.onLine)
             throw Error("網路已中斷。連線後請核對待儲存的操作。");
-          const receipt = checkReceipt
-            ? (await endpoint("?receipt=" + item.key)).receipt
+          const ticket = ++generation.current;
+          let confirmed = needsReceipt.has(item.key)
+            ? await endpoint("?receipt=" + item.key + "&snapshot=1")
             : null;
-          if (!receipt) {
+          if (!confirmed?.receipt) {
             try {
-              await endpoint("", {
+              confirmed = await endpoint("", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(item),
+                body: JSON.stringify({ ...item, returnSnapshot: true }),
               });
             } catch (err) {
               const status = (err as { status?: number }).status;
@@ -97,8 +104,17 @@ export function useWorkspace<T>(domain: Domain, actor: string, initial: T) {
               throw err;
             }
           }
-          // If readback fails, leave the receipt key on disk for the next reconciliation.
-          await refresh();
+          if (
+            confirmed &&
+            "data" in confirmed &&
+            ticket === generation.current
+          ) {
+            if (live.current) setData(confirmed.data as T);
+          } else {
+            // Old servers return only a receipt. An overlapping refresh may also
+            // have observed an earlier commit; read again after this confirmation.
+            await refresh();
+          }
           localStorage.removeItem(prefix + item.key);
           queue.current.shift();
           setPending(queue.current.length);
@@ -127,7 +143,7 @@ export function useWorkspace<T>(domain: Domain, actor: string, initial: T) {
     function connection() {
       setOnline(navigator.onLine);
     }
-    function recover() {
+    function recover(refreshIfEmpty = true) {
       if (document.hidden || running.current) return;
       connection();
       try {
@@ -137,25 +153,31 @@ export function useWorkspace<T>(domain: Domain, actor: string, initial: T) {
           .sort((a: Command, b: Command) => a.order - b.order);
         setPending(queue.current.length);
         setReady(true);
-        void drain(true);
+        if (queue.current.length || refreshIfEmpty) void drain(true);
       } catch {
         blocked.current = true;
         setError("無法讀取待儲存紀錄，請允許瀏覽器使用網站儲存空間。");
       }
     }
-    recover();
-    window.addEventListener("online", recover);
+    // The first server render already provided the snapshot. Still check durable writes.
+    openedWorkspaces.add(prefix);
+    recover(revisit);
+    const resume = () => recover();
+    const pageShown = (event: PageTransitionEvent) => {
+      if (event.persisted) resume();
+    };
+    window.addEventListener("online", resume);
     window.addEventListener("offline", connection);
-    document.addEventListener("visibilitychange", recover);
-    window.addEventListener("pageshow", recover);
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("pageshow", pageShown);
     return () => {
       live.current = false;
-      window.removeEventListener("online", recover);
+      window.removeEventListener("online", resume);
       window.removeEventListener("offline", connection);
-      document.removeEventListener("visibilitychange", recover);
-      window.removeEventListener("pageshow", recover);
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("pageshow", pageShown);
     };
-  }, [prefix, drain]);
+  }, [prefix, drain, revisit]);
   const send: Send = useCallback(
     (action, data) => {
       if (!ready || blocked.current || !navigator.onLine)

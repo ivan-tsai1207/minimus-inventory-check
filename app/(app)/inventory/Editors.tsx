@@ -25,32 +25,31 @@ export function EditRow({
     ),
     [color, setColor] = useState(row.color),
     [size, setSize] = useState(row.size);
+  const [saving, setSaving] = useState(false);
   const reviewing = pendingReview(row),
     valid =
       /^\d+$/.test(qty) &&
       Number(qty) <= 2147483647 &&
       (!reviewing || !!name.trim());
   async function save() {
-    if (
-      valid &&
-      (await send(reviewing ? "review" : "set", {
-        session,
-        row: row.id,
-        version: row.version,
-        qty: Number(qty),
-        note,
-        name,
-        color,
-        size,
-      }))
-    )
-      onClose();
+    if (!valid || locked || saving) return;
+    setSaving(true);
+    try {
+      const saved = await send(reviewing ? "review" : "set", {
+        session, row: row.id, version: row.version, qty: Number(qty),
+        note, name, color, size,
+      });
+      if (saved) onClose();
+    } finally {
+      setSaving(false);
+    }
   }
   return (
     <section className="panel attention" aria-label="修改盤點品項">
       <h2>{reviewing ? "核對清單外商品" : "修改盤點品項"}</h2>
       <ProductTitle row={row} />
       <form
+        aria-busy={saving}
         onSubmit={(e) => {
           e.preventDefault();
           void save();
@@ -130,10 +129,10 @@ export function EditRow({
           <input value={note} onChange={(e) => setNote(e.target.value)} />
         </label>
         <div className="actions">
-          <button className="primary" disabled={!valid || locked}>
-            儲存{valid ? " " + qty + " 件" : ""}
+          <button className="primary" disabled={!valid || locked || saving}>
+            {saving ? "正在儲存…" : valid ? "儲存 " + qty + " 件" : "儲存"}
           </button>
-          <button type="button" onClick={onClose}>
+          <button type="button" disabled={saving} onClick={onClose}>
             關閉
           </button>
         </div>

@@ -1,36 +1,28 @@
+import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import type { UserRole } from "@/lib/types";
 
-type AuthResult = {
-  supabase: Awaited<ReturnType<typeof createClient>>;
-  userEmail: string;
-  memberId: string;
-  role: UserRole;
-};
-
-export async function requireRole(allowed: UserRole[]): Promise<AuthResult> {
+// Share only within this server render. A subsequent request checks the user and membership again.
+export const currentMember = cache(async () => {
   const supabase = await createClient();
+  const { data: { user }, error: authError } = await supabase.auth.getUser();
+  const email = authError ? null : user?.email;
+  if (!email) return { supabase, email: null, member: null, lookupFailed: false };
 
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-  if (authError || !user?.email) throw new Error("UNAUTHORIZED");
-
-  const { data: member, error: memberError } = await supabase
+  const { data: member, error } = await supabase
     .from("members")
     .select("id, role, status")
-    .eq("email", user.email)
-    .single();
+    .eq("email", email)
+    .maybeSingle();
+  return { supabase, email, member: error ? null : member, lookupFailed: !!error };
+});
 
-  if (memberError || !member) throw new Error("MEMBER_NOT_FOUND");
+export async function requireRole(allowed: UserRole[]) {
+  const { supabase, email, member } = await currentMember();
+  if (!email) throw new Error("UNAUTHORIZED");
+  if (!member) throw new Error("MEMBER_NOT_FOUND");
   if (member.status !== "active") throw new Error("ACCOUNT_DISABLED");
-  if (!allowed.includes(member.role as UserRole)) throw new Error("FORBIDDEN");
-
-  return {
-    supabase,
-    userEmail: user.email,
-    memberId: member.id,
-    role: member.role as UserRole,
-  };
+  const role = member.role as UserRole;
+  if (!allowed.includes(role)) throw new Error("FORBIDDEN");
+  return { supabase, userEmail: email, memberId: member.id as string, role };
 }

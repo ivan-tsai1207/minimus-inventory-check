@@ -51,7 +51,11 @@ export default function Camera({
       let phase = "camera";
       try {
         if (!navigator.mediaDevices?.getUserMedia) throw Error();
-        // Request access while handling the camera action; decoding ships with the app.
+        // Load the decoder while the browser asks for camera permission.
+        const decoder = import("@zxing/browser").then(
+          (module) => module.BrowserMultiFormatReader,
+          () => null,
+        );
         stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: { ideal: "environment" },
@@ -69,8 +73,9 @@ export default function Camera({
         player.srcObject = stream;
         await player.play();
         phase = "decoder";
-        const { BrowserMultiFormatReader } = await import("@zxing/browser");
+        const BrowserMultiFormatReader = await decoder;
         if (ended) return;
+        if (!BrowserMultiFormatReader) throw Error("Decoder unavailable");
         const reader = new BrowserMultiFormatReader(),
           canvas = document.createElement("canvas");
         const ctx = canvas.getContext("2d", { willReadFrequently: true });

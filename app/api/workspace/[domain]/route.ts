@@ -38,6 +38,21 @@ async function member() {
     return null;
   }
 }
+async function receiptReply(
+  domain: Domain,
+  auth: Awaited<ReturnType<typeof workspaceMember>>,
+  receipt: unknown,
+  includeSnapshot: boolean,
+) {
+  if (!includeSnapshot || !receipt) return reply({ receipt });
+  try {
+    const data = await snapshot(domain, undefined, auth.supabase);
+    return reply({ receipt, data });
+  } catch {
+    // The write already committed. The client keeps its request ID for reconciliation.
+    return reply({ error: "暫時無法讀回儲存結果，請重新核對。" }, 503);
+  }
+}
 export async function GET(req: Request, ctx: Context) {
   const { domain } = await ctx.params;
   if (!valid(domain)) return reply({}, 404);
@@ -68,7 +83,12 @@ export async function GET(req: Request, ctx: Context) {
       .maybeSingle();
     return error
       ? reply({ error: "暫時無法核對儲存結果。" }, 503)
-      : reply({ receipt: data?.result ?? null });
+      : receiptReply(
+          domain,
+          auth,
+          data?.result ?? null,
+          params.get("snapshot") === "1",
+        );
   }
   try {
     return reply({
@@ -119,7 +139,8 @@ export async function POST(req: Request, ctx: Context) {
     domain === "inventory" ? "warehouse_write" : "activity_write",
     { p_request: body.key, p_action: body.action, p_data: body.data },
   );
-  if (!error) return reply({ receipt: data });
+  if (!error)
+    return receiptReply(domain, auth, data, body.returnSnapshot === true);
   if (messages[error.message]) {
     const sku =
       error.message === "PRODUCT_CONFLICT" && error.details

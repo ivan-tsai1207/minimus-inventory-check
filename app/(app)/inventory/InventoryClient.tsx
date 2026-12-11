@@ -4,6 +4,7 @@ import type { Count, CountRow } from "@/lib/warehouse/model";
 import { difference, pendingReview, taipei } from "@/lib/warehouse/model";
 import type { UserRole } from "@/lib/types";
 import { useWorkspace } from "@/lib/warehouse/useWorkspace";
+import WorkIcon from "../components/WorkIcon";
 import Camera from "../components/Camera";
 import ImportList from "../components/ImportList";
 import SaveState from "../components/SaveState";
@@ -108,30 +109,44 @@ export default function InventoryClient({
         <>
           {!camera && (
             <section className="panel summary">
-              <div className="bar">
+              <div className="summary-heading">
                 <h2>盤點進度</h2>
-                <span className="muted">{taipei(s.as_of)}</span>
+                <time dateTime={s.as_of}>基準 {taipei(s.as_of)}</time>
               </div>
-              <p className="progress-number">
-                {counted} <small>/ {rows.length} 個品項</small>
-              </p>
-              <progress
-                value={counted}
-                max={rows.length || 1}
-                aria-label="已盤品項"
-              />
-              <p>
-                未盤 {rows.length - counted}　有差異 {diff}　待確認 {review}
-              </p>
+              <div className="summary-count">
+                <p className="progress-number">
+                  {counted} <small>/ {rows.length} 個品項</small>
+                </p>
+                <progress
+                  value={counted}
+                  max={rows.length || 1}
+                  aria-label="已盤品項"
+                />
+              </div>
+              <dl className="summary-metrics">
+                <div>
+                  <dt>未盤</dt>
+                  <dd>{rows.length - counted}</dd>
+                </div>
+                <div>
+                  <dt>有差異</dt>
+                  <dd>{diff}</dd>
+                </div>
+                <div>
+                  <dt>待確認</dt>
+                  <dd>{review}</dd>
+                </div>
+              </dl>
               {!closing && role !== "viewer" && (
                 <button
-                  className="primary wide"
+                  className="primary wide scan-action"
                   disabled={ws.paused}
                   onClick={() => {
                     setCamera(true);
                     setClosing(null);
                   }}
                 >
+                  <WorkIcon name="scan" />
                   開始掃碼
                 </button>
               )}

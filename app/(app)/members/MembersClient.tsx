@@ -3,6 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import type { Member, UserRole } from "@/lib/types";
 import { addMember, updateMemberRole, toggleMemberStatus, resetMemberPassword, deleteMember } from "./actions";
+import "./members.css";
 import { isInternalEmail } from "@/lib/memberUtils";
 
 const ROLES: { id: UserRole; label: string; desc: string }[] = [
@@ -71,7 +72,7 @@ function AddMemberDialog({ onClose, onAdd }: { onClose: () => void; onAdd: (m: M
   }
 
   return (
-    <div style={{ position: "fixed", inset: 0, zIndex: 90, background: "var(--overlay)", display: "grid", placeItems: "center", padding: 24 }} onClick={onClose}>
+    <div className="member-overlay" style={{ position: "fixed", inset: 0, zIndex: 90, background: "var(--overlay)", display: "grid", placeItems: "center", padding: 24 }} onClick={onClose}>
       <div onClick={(e) => e.stopPropagation()} style={{ background: "var(--surface)", borderRadius: 14, boxShadow: "var(--shadow-pop)", width: "100%", maxWidth: 480, overflow: "hidden" }}>
         <div style={{ padding: 24 }}>
           <div className="section-eyebrow" style={{ marginBottom: 6 }}>ORGANIZATION</div>
@@ -110,7 +111,7 @@ function AddMemberDialog({ onClose, onAdd }: { onClose: () => void; onAdd: (m: M
           <div style={{ flex: 1 }} />
           <button className="btn" onClick={onClose}>取消</button>
           <button className="btn btn--primary" disabled={!form.name || saving} onClick={save}>
-            <IconPlus size={12} /> 新增成員
+            <IconPlus size={12} /> {saving ? "新增中…" : "新增成員"}
           </button>
         </div>
       </div>
@@ -140,14 +141,14 @@ function ResetPasswordDialog({ member, onClose }: { member: Member; onClose: () 
   }
 
   return (
-    <div style={{ position: "fixed", inset: 0, zIndex: 90, background: "var(--overlay)", display: "grid", placeItems: "center", padding: 24 }} onClick={onClose}>
+    <div className="member-overlay" style={{ position: "fixed", inset: 0, zIndex: 90, background: "var(--overlay)", display: "grid", placeItems: "center", padding: 24 }} onClick={onClose}>
       <div onClick={(e) => e.stopPropagation()} style={{ background: "var(--surface)", borderRadius: 14, boxShadow: "var(--shadow-pop)", width: "100%", maxWidth: 400, overflow: "hidden" }}>
         <div style={{ padding: "16px 20px", borderBottom: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div>
             <div className="section-eyebrow" style={{ marginBottom: 2 }}>重設密碼</div>
             <div style={{ fontSize: 15, fontWeight: 500 }}>{member.name}</div>
           </div>
-          <button className="btn btn--ghost btn--sm" onClick={onClose}><IconClose /></button>
+          <button className="btn btn--ghost btn--sm" aria-label="關閉" onClick={onClose}><IconClose /></button>
         </div>
         <div style={{ padding: 20 }}>
           {done ? (
@@ -169,7 +170,7 @@ function ResetPasswordDialog({ member, onClose }: { member: Member; onClose: () 
               <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 4 }}>
                 <button className="btn" onClick={onClose}>取消</button>
                 <button className="btn btn--primary" onClick={save} disabled={saving}>
-                  <IconKey size={12} /> 確認重設
+                  <IconKey size={12} /> {saving ? "重設中…" : "確認重設"}
                 </button>
               </div>
             </div>
@@ -211,34 +212,27 @@ export default function MembersClient({ initialMembers }: { initialMembers: Memb
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100%", background: "var(--bg)", overflow: "auto" }}>
-      {/* Header */}
-      <div style={{ padding: "28px 32px 24px", background: "var(--surface)", borderBottom: "1px solid var(--border)", display: "flex", alignItems: "flex-end", gap: 24, flexShrink: 0 }}>
-        <div style={{ flex: 1 }}>
-          <div className="section-eyebrow" style={{ marginBottom: 8 }}>ORGANIZATION · MEMBERS</div>
-          <h1 style={{ fontSize: 26, fontWeight: 500, letterSpacing: "-0.01em", margin: 0 }}>成員管理</h1>
-          <p style={{ fontSize: 13, color: "var(--ink-3)", margin: "6px 0 0", lineHeight: 1.55 }}>管理系統使用者的角色與存取權限。</p>
-        </div>
+    <main className="member-page">
+      <header className="member-head">
+        <h1>成員管理</h1>
         <button className="btn btn--primary" onClick={() => setAddOpen(true)}>
           <IconPlus size={14} /> 新增成員
         </button>
-      </div>
+      </header>
 
       {/* Search bar */}
-      <div style={{ padding: "14px 32px", display: "flex", alignItems: "center", gap: 10, borderBottom: "1px solid var(--border)", background: "var(--surface)", flexShrink: 0 }}>
-        <div style={{ position: "relative", width: 280 }}>
+      <div className="member-search">
+        <div className="member-search-field">
           <span style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "var(--ink-4)", pointerEvents: "none" }}><IconSearch size={14} /></span>
-          <input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜尋姓名或 email…" style={{ paddingLeft: 32, height: 32 }} />
+          <input aria-label="搜尋成員" className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜尋姓名或 email…" style={{ paddingLeft: 32, height: 32 }} />
         </div>
-        <div style={{ flex: 1 }} />
         <span className="mono" style={{ fontSize: 12, color: "var(--ink-3)" }}>
           共 {members.length} 位 · {active} 啟用中 · {disabled} 已停用
         </span>
       </div>
 
       {/* Table */}
-      <div style={{ padding: "0 32px 32px" }}>
-        <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10, overflow: "hidden", marginTop: 16 }}>
+      <div className="member-table-wrap">
           <table className="tbl" style={{ width: "100%" }}>
             <colgroup>
               <col style={{ width: 200 }} /><col /><col style={{ width: 130 }} />
@@ -258,32 +252,32 @@ export default function MembersClient({ initialMembers }: { initialMembers: Memb
                       <div style={{ fontSize: 13, fontWeight: 500 }}>{m.name}</div>
                       <div style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--ink-4)", marginTop: 2 }}>{m.id.toUpperCase().slice(0, 8)}</div>
                     </td>
-                    <td style={{ fontFamily: "var(--font-mono)", fontSize: 12, color: "var(--ink-2)" }}>
+                    <td data-label="Email" style={{ fontFamily: "var(--font-mono)", fontSize: 12, color: "var(--ink-2)" }}>
                       {hasRealEmail
                         ? m.email
                         : <span style={{ color: "var(--ink-5)", fontStyle: "italic", fontFamily: "inherit" }}>— 無 Email</span>
                       }
                     </td>
-                    <td>
-                      <select value={m.role} onChange={(e) => handleRoleChange(m.id, e.target.value as UserRole)} className="input" style={{ height: 28, padding: "0 8px", fontSize: 12, width: "100%", background: "var(--surface)" }}>
+                    <td data-label="角色">
+                      <select aria-label={m.name + "的角色"} value={m.role} onChange={(e) => handleRoleChange(m.id, e.target.value as UserRole)} className="input" style={{ height: 28, padding: "0 8px", fontSize: 12, width: "100%", background: "var(--surface)" }}>
                         {ROLES.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
                       </select>
                     </td>
-                    <td>
+                    <td data-label="狀態">
                       {m.status === "invited" ? (
                         <span className="pill pill--warn"><span className="dot" />待接受邀請</span>
                       ) : (
-                        <label style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
-                          <span onClick={() => handleToggle(m.id, m.status)} style={{ width: 30, height: 18, borderRadius: 999, background: m.status === "active" ? "var(--scan)" : "var(--surface-3)", border: "1px solid " + (m.status === "active" ? "var(--scan-border)" : "var(--border-strong)"), position: "relative", display: "inline-block" }}>
+                        <button className="member-toggle" role="switch" aria-checked={m.status === "active"} aria-label={m.name + "的啟用狀態"} onClick={() => handleToggle(m.id, m.status)}>
+                          <span aria-hidden="true" style={{ width: 30, height: 18, borderRadius: 999, background: m.status === "active" ? "var(--scan)" : "var(--surface-3)", border: "1px solid " + (m.status === "active" ? "var(--scan-border)" : "var(--border-strong)"), position: "relative", display: "inline-block" }}>
                             <span style={{ position: "absolute", top: 1, left: m.status === "active" ? 13 : 1, width: 14, height: 14, borderRadius: "50%", background: "#fff", boxShadow: "0 1px 2px rgba(0,0,0,0.2)", transition: "left .15s" }} />
                           </span>
                           <span style={{ fontSize: 12, color: m.status === "active" ? "var(--ink)" : "var(--ink-3)" }}>
                             {m.status === "active" ? "啟用中" : "已停用"}
                           </span>
-                        </label>
+                        </button>
                       )}
                     </td>
-                    <td style={{ fontSize: 12, color: "var(--ink-3)" }}>
+                    <td data-label="最後使用" style={{ fontSize: 12, color: "var(--ink-3)" }}>
                       {m.last_used_at ? m.last_used_at.slice(0, 10) : "—"}
                     </td>
                     <td style={{ textAlign: "right" }}>
@@ -304,7 +298,6 @@ export default function MembersClient({ initialMembers }: { initialMembers: Memb
               )}
             </tbody>
           </table>
-        </div>
       </div>
 
       {addOpen && (
@@ -313,6 +306,6 @@ export default function MembersClient({ initialMembers }: { initialMembers: Memb
       {resetTarget && (
         <ResetPasswordDialog member={resetTarget} onClose={() => setResetTarget(null)} />
       )}
-    </div>
+    </main>
   );
 }

@@ -34,6 +34,7 @@ export default function EventClient({
     [sku, setSku] = useState(""),
     [camera, setCamera] = useState(false),
     [notice, setNotice] = useState("");
+  const [exporting, setExporting] = useState(false);
   const [limit, setLimit] = useState(30),
     editor = useRef<HTMLDivElement>(null),
     item = event.items.find((i) => i.sku === sku);
@@ -54,11 +55,15 @@ export default function EventClient({
     );
   }
   async function download() {
+    if (exporting) return;
+    setExporting(true);
     try {
       const latest = await ws.refresh();
       await saveWorkbook("MINIMUS-本次活動用貨與歸還", activityTables(latest));
     } catch {
       setNotice("無法取得活動紀錄，請重新匯出。");
+    } finally {
+      setExporting(false);
     }
   }
   return (
@@ -90,8 +95,12 @@ export default function EventClient({
           <p className="muted">請依來貨明細核對，目前登記 {japan} 件。</p>
         )}
         <div className="actions">
-          <button onClick={() => void download()} disabled={ws.locked}>
-            匯出活動及歸還 Excel
+          <button
+            onClick={() => void download()}
+            disabled={ws.locked || exporting}
+            aria-busy={exporting}
+          >
+            {exporting ? "正在匯出…" : "匯出活動及歸還 Excel"}
           </button>
           {!!event.items.length && !camera && (
             <button onClick={() => setCamera(true)}>掃碼找活動商品</button>
@@ -206,7 +215,7 @@ export default function EventClient({
             placeholder="商品 ID、品名或規格"
           />
         </label>
-        <ul className="product-list">
+        <ul className="product-list event-items">
           {found.slice(0, limit).map((i) => (
             <li key={i.sku}>
               <div className="bar">

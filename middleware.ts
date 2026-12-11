@@ -31,10 +31,9 @@ export async function middleware(request: NextRequest) {
 
   const { pathname } = request.nextUrl;
   const isAuthPage = pathname === "/login";
-  const isPublicApi = pathname.startsWith("/api/");
   const isAuthFlow = pathname.startsWith("/auth/") || pathname === "/forgot-password";
 
-  if (!user && !isAuthPage && !isPublicApi && !isAuthFlow) {
+  if (!user && !isAuthPage && !isAuthFlow) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     return NextResponse.redirect(url);
@@ -49,8 +48,9 @@ export async function middleware(request: NextRequest) {
   return supabaseResponse;
 }
 
+// API handlers authenticate their own request and can refresh its cookies.
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!api/|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };

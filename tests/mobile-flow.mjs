@@ -105,11 +105,16 @@ try {
     });
   }
   await page.goto(app.base + "/login");
-  const authEvents = [];
+  const authEvents = [],
+    inventoryRequests = [];
   page.on("request", (req) => {
     const u = new URL(req.url());
     if (u.pathname.startsWith("/auth/"))
       authEvents.push(req.method() + " " + u.pathname);
+    if (u.pathname === "/api/workspace/inventory")
+      inventoryRequests.push(
+        req.method() + (u.searchParams.has("receipt") ? ":receipt" : ""),
+      );
   });
   await page.getByLabel("帳號 / Email").fill(app.email);
   await page.getByLabel("密碼", { exact: true }).fill(app.password);
@@ -146,10 +151,38 @@ try {
     await page.getByLabel("商品 ID", { exact: true }).isVisible(),
     false,
   );
+  assert.deepEqual(
+    inventoryRequests,
+    [],
+    "initial server snapshot needs no duplicate GET",
+  );
+  // Simulate an older server returning only a receipt, followed by a failed readback.
+  const receiptOnlyServer = async (route) => {
+    const req = route.request();
+    if (req.method() === "POST") {
+      const legacyBody = req.postDataJSON();
+      assert.equal(legacyBody.returnSnapshot, true);
+      delete legacyBody.returnSnapshot;
+      return route.continue({ postData: JSON.stringify(legacyBody) });
+    }
+    return route.fulfill({
+      status: 503,
+      json: { error: "無法取得已儲存資料" },
+    });
+  };
+  await page.route("**/api/workspace/inventory", receiptOnlyServer);
   await page
     .getByRole("button", { name: "確認清單並開始盤點", exact: true })
     .click();
+  await page.getByText(/有 1 筆操作等待核對/).waitFor();
+  await page.unroute("**/api/workspace/inventory", receiptOnlyServer);
+  await page.getByRole("button", { name: "重新核對並繼續" }).click();
   await page.getByText("各地參考 · JPass 0 件 ／ ZENLET 2 件").waitFor();
+  assert.deepEqual(
+    inventoryRequests,
+    ["POST", "GET", "GET:receipt"],
+    "retry reads the committed start without resending it",
+  );
   await page.evaluate(installCamera);
   await page.evaluate(() => {
     window.testDenyCamera = true;
@@ -179,10 +212,16 @@ try {
     );
     throw error;
   }
+  const beforeScan = inventoryRequests.length;
   await page.evaluate(() => {
     window.testTag = "5901234123457";
   });
   await page.getByText("已儲存 1 件", { exact: true }).waitFor();
+  assert.deepEqual(
+    inventoryRequests.slice(beforeScan),
+    ["POST"],
+    "confirmed scan and current snapshot arrive together",
+  );
   assert.equal(
     await page.getByRole("heading", { name: "商品明細" }).count(),
     0,
@@ -214,8 +253,14 @@ try {
     window.testTag = "5901234123457";
   });
   await page.getByRole("button", { name: "重新核對並繼續" }).waitFor();
+  const beforeReload = inventoryRequests.length;
   await page.reload();
   await page.getByRole("button", { name: "修改數量或備註" }).last().click();
+  assert.deepEqual(
+    inventoryRequests.slice(beforeReload),
+    ["GET:receipt"],
+    "reload recovers a lost acknowledgement without scanning twice",
+  );
   await page.getByRole("button", { name: "確認為零" }).click();
   await page.getByRole("button", { name: "儲存 0 件" }).click();
   await page.getByRole("button", { name: "完成盤點", exact: true }).click();

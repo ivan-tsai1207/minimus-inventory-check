@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { currentMember } from "@/lib/auth/requireRole";
 import Sidebar from "./components/Sidebar";
 import "./workspace.css";
 export default async function AppLayout({
@@ -7,27 +7,19 @@ export default async function AppLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const db = await createClient();
-  const {
-    data: { user },
-  } = await db.auth.getUser();
-  if (!user) redirect("/login");
-  const { data, error } = await db
-    .from("members")
-    .select("status")
-    .eq("email", user.email)
-    .maybeSingle();
-  const active = !error && data?.status === "active";
+  const { email, member, lookupFailed } = await currentMember();
+  if (!email) redirect("/login");
+  const active = member?.status === "active";
   return (
     <div className="workspace">
-      <Sidebar email={user.email || ""} active={active} />
+      <Sidebar email={email} active={active} />
       {active ? (
         children
       ) : (
         <main className="work">
-          <h1>{error ? "暫時無法讀取帳號狀態" : "此帳號尚未開通盤點權限"}</h1>
+          <h1>{lookupFailed ? "暫時無法讀取帳號狀態" : "此帳號尚未開通盤點權限"}</h1>
           <p>
-            {error
+            {lookupFailed
               ? "請重新整理後再試。"
               : "請向管理員確認成員狀態，或登出後使用其他帳號。"}
           </p>

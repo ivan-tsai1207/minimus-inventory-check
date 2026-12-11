@@ -1,0 +1,25 @@
+.member-page { width: min(100%, 1340px); min-width: 0; margin-inline: auto; padding: clamp(18px, 3vw, 44px) clamp(16px, 3vw, 40px) calc(88px + env(safe-area-inset-bottom)); }
+.member-head, .member-search { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.member-head h1 { margin: 0; font-size: clamp(28px, 3vw, 38px); font-weight: 650; }
+.member-search { margin: 20px 0 14px; }
+.member-search-field { position: relative; width: min(100%, 320px); }
+.member-page .input { min-height: 42px; }
+.member-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.member-toggle { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+.member-overlay { overflow-y: auto; overscroll-behavior: contain; }
+.member-overlay > div { max-height: calc(100dvh - 48px); overflow-y: auto !important; }
+.member-overlay > div > div:last-child { flex-wrap: wrap; }
+@media (max-width: 850px) {
+  .member-page .btn, .member-page select { min-height: 44px; }
+  .member-page .input { font-size: 16px; }
+  .member-table-wrap { border: 0; background: transparent; overflow: visible; }
+  .member-table-wrap table, .member-table-wrap tbody { display: block; background: none; }
+  .member-table-wrap thead, .member-table-wrap colgroup { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .member-table-wrap tbody { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 12px; }
+  .member-table-wrap tbody tr { display: grid; align-content: start; border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; background: var(--surface); }
+  .member-table-wrap tbody td { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; }
+  .member-table-wrap tbody td[data-label]::before { content: attr(data-label); flex-shrink: 0; font: 13px var(--font-sans); color: var(--ink-3); }
+  .member-table-wrap tbody td select { max-width: 9em; }
+  .member-table-wrap tbody td:last-child { justify-content: end; border: 0; }
+  .member-search-field { flex: 1 1 250px; }
+}
