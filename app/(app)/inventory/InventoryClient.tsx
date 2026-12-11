@@ -35,6 +35,7 @@ export default function InventoryClient({
     review = rows.filter(pendingReview).length;
   const diff = rows.filter((r) => (difference(r) ?? 0) !== 0).length,
     last = rows.find((r) => r.id === recent);
+  const currentEdit = edit && rows.find((row) => row.id === edit.id);
   const canFinish = rows.length > 0 && counted === rows.length && review === 0;
   useEffect(() => {
     setCamera(false);
@@ -198,7 +199,7 @@ export default function InventoryClient({
           )}
           <div ref={editRef}>
             {edit &&
-              (rows.find((r) => r.id === edit.id)?.version === edit.version ? (
+              (currentEdit?.version === edit.version ? (
                 <EditRow
                   key={edit.id + ":" + edit.version}
                   row={edit}
@@ -209,14 +210,19 @@ export default function InventoryClient({
                 />
               ) : (
                 <section className="notice warning">
-                  <p>這個品項已有新紀錄，請重新核對總數。</p>
-                  <button
-                    onClick={() =>
-                      setEdit(rows.find((r) => r.id === edit.id) ?? null)
-                    }
-                  >
-                    載入最新數量
-                  </button>
+                  <p role="status">
+                    {currentEdit
+                      ? currentEdit.counted
+                        ? `最新實盤數量已儲存 ${currentEdit.qty} 件。`
+                        : "這個品項的最新狀態是未盤點。"
+                      : "目前的盤點清單已找不到這個品項。"}
+                  </p>
+                  <div className="actions">
+                    <button onClick={() => setEdit(null)}>回到盤點</button>
+                    {currentEdit && (
+                      <button onClick={() => setEdit(currentEdit)}>載入最新數量</button>
+                    )}
+                  </div>
                 </section>
               ))}
           </div>

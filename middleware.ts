@@ -32,8 +32,9 @@ export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const isAuthPage = pathname === "/login";
   const isAuthFlow = pathname.startsWith("/auth/") || pathname === "/forgot-password";
+  const isApi = pathname.startsWith("/api/");
 
-  if (!user && !isAuthPage && !isAuthFlow) {
+  if (!user && !isAuthPage && !isAuthFlow && !isApi) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     return NextResponse.redirect(url);

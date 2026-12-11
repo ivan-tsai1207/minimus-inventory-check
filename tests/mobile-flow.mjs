@@ -26,6 +26,16 @@ try {
   });
   const page = await ctx.newPage(),
     jsErrors = [];
+  for (const [path, status] of [
+    ["/api/session-rows?sessionId=fixture", 401],
+    ["/api/sheet-products", 403],
+    ["/api/workspace/inventory", 403],
+    ["/api/workspace/event", 403],
+  ]) {
+    const response = await ctx.request.get(app.base + path, { maxRedirects: 0 });
+    assert.equal(response.status(), status, path);
+    assert.ok((await response.json()).error, path);
+  }
   page.on("pageerror", (e) => jsErrors.push(e.message));
   page.setDefaultTimeout(18000);
   page.on("console", (m) => {
@@ -281,7 +291,8 @@ try {
   await page.getByRole("button", { name: "儲存 0 件" }).click();
   await page.getByText(/有 1 筆操作等待核對/).waitFor();
   await page.getByRole("button", { name: "重新核對並繼續" }).click();
-  await page.getByRole("button", { name: "完成盤點", exact: true }).waitFor();
+  await page.getByText("最新實盤數量已儲存 0 件。", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "回到盤點" }).click();
   assert.deepEqual(
     inventoryRequests.slice(beforeZero),
     ["POST", "GET:receipt"],
