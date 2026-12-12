@@ -610,13 +610,15 @@ try {
   const waitForRelease = new Promise((resolve) => { releaseFirstScan = resolve; });
   let startedFirstScan;
   const waitForScan = new Promise((resolve) => { startedFirstScan = resolve; });
-  await page.route("**/api/workspace/boxes?boxId=*", async (route) => {
+  const boxWrites = "**/api/workspace/boxes?boxId=*";
+  const holdFirstScan = async (route) => {
     if (route.request().method() !== "POST" || route.request().postDataJSON()?.action !== "scan")
       return route.continue();
     startedFirstScan();
     await waitForRelease;
     return route.continue();
-  });
+  };
+  await page.route(boxWrites, holdFirstScan);
   await page.evaluate(() => { window.testTagOutsideView = false; });
   try {
     await Promise.race([waitForScan, page.waitForTimeout(6000).then(() => { throw Error("No warehouse scan request"); })]);
@@ -624,10 +626,10 @@ try {
     await page.getByRole("link", { name: "儲存後返回清單…", exact: true }).waitFor();
   } finally {
     releaseFirstScan();
-    await page.unroute("**/api/workspace/boxes?boxId=*");
   }
   const draftBox = page.getByRole("link", { name: /BOX-001.*盤點中.*1 個品項 · 1 件/ });
   await draftBox.waitFor();
+  await page.unroute(boxWrites, holdFirstScan);
   await draftBox.getByText(/^更新 /).waitFor();
   assert.equal(await draftBox.getByText(/^最後/).count(), 0);
   await page.getByRole("link", { name: "返回庫存盤點", exact: true }).click();
