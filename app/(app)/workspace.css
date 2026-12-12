@@ -1158,10 +1158,14 @@
   }
 }
 .box-label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   width: fit-content;
   max-width: 100%;
   margin: 1rem auto 0;
-  padding: 10px 20px 16px;
+  padding: 12px;
   color: #000;
   background: #fff;
   border: 1px solid #000;
@@ -1170,17 +1174,15 @@
 }
 .box-label img {
   display: block;
-  margin: 0 auto;
+  flex: none;
   width: 160px;
   max-width: 100%;
   height: auto;
 }
 .box-label figcaption {
+  font-size: 1.65rem;
   line-height: 1.2;
   overflow-wrap: anywhere;
-}
-.box-label figcaption strong {
-  font-size: 1.65rem;
 }
 .box-sheet-batch {
   display: grid;
@@ -1192,9 +1194,9 @@
 .box-sheet-batch .box-label {
   width: 100%;
   margin: 0;
-  padding: .35rem .35rem .65rem;
+  padding: .5rem;
 }
-.box-sheet-batch .box-label figcaption strong {
+.box-sheet-batch .box-label figcaption {
   font-size: clamp(.75rem, 3vw, 1.25rem);
 }
 .box-sheet-batch + .box-sheet-batch {
@@ -1223,6 +1225,8 @@
   .box-label {
     margin: 0;
     width: 65mm;
+    min-height: 73.5mm;
+    padding: 3mm;
     break-inside: avoid;
   }
   .box-label img {
@@ -1231,6 +1235,7 @@
   .box-sheet-batch,
   .box-sheet-batch + .box-sheet-batch {
     grid-template-columns: repeat(3, 60mm);
+    justify-content: center;
     gap: 4mm;
     max-width: none;
     margin: 0;
@@ -1240,14 +1245,13 @@
     break-before: page;
   }
   .box-sheet-batch .box-label {
-    min-height: 59mm;
-    padding: 2mm 3mm 3mm;
+    min-height: 66mm;
     border-radius: 0;
   }
   .box-sheet-batch .box-label img {
     width: 34mm;
   }
-  .box-sheet-batch .box-label figcaption strong {
+.box-sheet-batch .box-label figcaption {
     font-size: 14pt;
   }
 }

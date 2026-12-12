@@ -907,6 +907,14 @@ try {
       for (const index of [0, expected - 1]) {
         const figure = printed.locator("figure").nth(index);
         const img = figure.locator("img");
+        const margins = await figure.evaluate((label) => {
+          const frame = label.getBoundingClientRect();
+          const qr = label.querySelector("img").getBoundingClientRect();
+          const caption = label.querySelector("figcaption").getBoundingClientRect();
+          return [qr.top - frame.top, frame.bottom - caption.bottom,
+            Math.min(qr.left, caption.left) - frame.left, frame.right - Math.max(qr.right, caption.right)];
+        });
+        assert.ok(Math.max(...margins) - Math.min(...margins) <= 2, "batch label has balanced margins");
         const raw = await img.getAttribute("src");
         const png = PNG.sync.read(Buffer.from(raw.split(",")[1], "base64"));
         const gray = Uint8ClampedArray.from({ length: png.width * png.height }, (_, i) => png.data[4 * i]);
