@@ -57,6 +57,6 @@ export async function middleware(request: NextRequest) {
 // Workspace endpoints validate the active member and refresh cookies.
 export const config = {
   matcher: [
-    "/((?!api/workspace/(?:inventory|events?|boxes)/?$|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!api/workspace/(?:inventory|events?|boxes|packing)/?$|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };

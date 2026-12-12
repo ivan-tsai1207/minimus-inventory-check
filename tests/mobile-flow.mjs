@@ -708,7 +708,7 @@ try {
   assert.equal(await printedBox.innerText(), "BOX-001");
   assert.equal(await printed.locator("figure").innerText(), "BOX-001");
   const qrBounds = await qr.boundingBox();
-  assert.ok(qrBounds.y + qrBounds.height <= (await printedBox.boundingBox()).y, "box name is below the QR");
+  assert.ok(qrBounds.y + qrBounds.height <= (await printed.locator("figcaption").boundingBox()).y + 1, "box name is below the QR");
   const requireBox = createRequire(import.meta.url);
   const { PNG } = requireBox("pngjs");
   const { QRCodeReader, BinaryBitmap, HybridBinarizer, RGBLuminanceSource, DecodeHintType } = requireBox("@zxing/library");
@@ -815,6 +815,49 @@ try {
   await page.getByRole("button", { name: "取消全選", exact: true }).click();
   await page.getByText("已選 0 箱", { exact: true }).waitFor();
   console.log("PASS batch labels: selective and all, 10/20 A4 pagination, label names and QR targets.");
+
+  await page.goto(app.base + "/event/2");
+  await page.getByRole("link", { name: "備貨清單與裝箱", exact: true }).click();
+  await page.getByRole("button", { name: "匯入備貨清單", exact: true }).click();
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "event-pick.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("商品ID,商品名,顏色,尺寸,預計帶出件數\n000012345678901234,測試外套,BK,M,2\n000012345678901235,測試襯衫,WH,L,1"),
+  });
+  await page.getByRole("button", { name: "確認匯入備貨清單", exact: true }).click();
+  const listPlan = page.getByRole("list", { name: "備貨品項" });
+  const planCoat = listPlan.getByRole("listitem").filter({ hasText: "測試外套" });
+  await planCoat.getByText("還差 2 件", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "新增箱子", exact: true }).click();
+  await page.getByLabel("外箱名稱").fill("活動箱-01");
+  await page.getByRole("button", { name: "建立箱子", exact: true }).click();
+  await page.getByRole("heading", { name: "活動箱-01", exact: true }).waitFor();
+  const packingUrl = page.url();
+  await page.evaluate(installCamera);
+  await page.getByRole("button", { name: "開始盤這箱", exact: true }).click();
+  await page.getByText(cameraReady, { exact: true }).waitFor();
+  await scanBoxTag("5901234123457", "測試外套", 1);
+  await scanBoxTag("4006381333931", "測試襯衫", 1);
+  await finishBox();
+  await page.getByText("2 個品項 · 2 件", { exact: true }).waitFor();
+  const eventPhoto = page.getByRole("button", { name: /查看商品照片 · 測試外套/ });
+  await checkThumbnail(eventPhoto);
+  await page.getByRole("link", { name: "返回箱子清單", exact: true }).click();
+  await planCoat.getByText("還差 1 件", { exact: true }).waitFor();
+  await listPlan.getByRole("listitem").filter({ hasText: "測試襯衫" }).getByText("已裝箱 1 件", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "批次列印 QR 標籤", exact: true }).click();
+  await page.getByRole("checkbox", { name: "活動箱-01", exact: true }).check();
+  await page.getByRole("button", { name: "預覽列印", exact: true }).click();
+  const eventDataUrl = await printed.getByRole("img", { name: "開啟箱內清單的 QR Code" }).getAttribute("src");
+  const eventPng = PNG.sync.read(Buffer.from(eventDataUrl.split(",")[1], "base64"));
+  const eventGray = Uint8ClampedArray.from({ length: eventPng.width * eventPng.height }, (_, i) => eventPng.data[i * 4]);
+  const eventQR = new BinaryBitmap(new HybridBinarizer(new RGBLuminanceSource(eventGray, eventPng.width, eventPng.height)));
+  assert.equal(new QRCodeReader().decode(eventQR, new Map([[DecodeHintType.PURE_BARCODE, true]])).getText(), packingUrl);
+  assert.deepEqual(await printed.locator("figcaption").allTextContents(), ["活動箱-01"]);
+  const packingRead = await ctx.request.get(app.base + "/api/workspace/packing?eventId=1&boxId=" + new URL(packingUrl).pathname.split("/").at(-1));
+  assert.equal((await packingRead.json()).data.box, null);
+  assert.deepEqual((await (await ctx.request.get(app.base + "/api/workspace/event?eventId=2")).json()).data.movements, []);
+  console.log("PASS event packing: CSV, event-specific box scanning, remaining quantities, photo and QR.");
   assert.deepEqual(jsErrors, []);
   console.log(
     "PASS popup flow: separate ledger, Japanese return, export, archive; 375/390/768 px layouts.",

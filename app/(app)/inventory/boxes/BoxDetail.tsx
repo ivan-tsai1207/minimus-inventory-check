@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { boxesPath, boxTotal, type BoxSnapshot } from "@/lib/warehouse/boxes";
+import { boxesPath, boxTotal, eventBoxesPath, type BoxSnapshot } from "@/lib/warehouse/boxes";
 import { taipei, type Count, type ProductIdentity } from "@/lib/warehouse/model";
 import { useWorkspace } from "@/lib/warehouse/useWorkspace";
 import Camera from "../../components/Camera";
@@ -18,8 +18,10 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
   inventory: Count | null;
   writable: boolean;
 }) {
-  const ws = useWorkspace("boxes", actor, initial, id);
+  const eventId = initial.event?.id;
+  const ws = useWorkspace(eventId ? "packing" : "boxes", actor, initial, eventId ?? id, eventId ? id : undefined);
   const { box, session, draft, confirmed } = ws.data;
+  const back = eventId ? eventBoxesPath(eventId) : boxesPath;
   const [counting, setCounting] = useState(false);
   const [camera, setCamera] = useState(false);
   const [last, setLast] = useState("");
@@ -32,13 +34,13 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
 
   const catalog = useMemo(() => {
     const result = new Map<string, string>();
-    for (const row of inventory?.rows ?? []) {
+    for (const row of ws.data.catalog ?? inventory?.rows ?? []) {
       result.set(row.product_id, row.id);
       for (const code of row.codes) result.set(code, row.id);
     }
     return result;
-  }, [inventory]);
-  const readyToCount = !!session && writable && inventory?.id === session;
+  }, [inventory, ws.data.catalog]);
+  const readyToCount = !!session && writable && (eventId || inventory?.id === session);
   const active = counting && draft && readyToCount ? draft : null;
   const recent = active?.items.find((item) => item.id === last);
 
@@ -80,12 +82,12 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
     }
   }
 
-  if (!box) return <main className="work"><h1>找不到這個箱子</h1><Link href={boxesPath}>返回箱子清單</Link></main>;
+  if (!box) return <main className="work"><h1>找不到這個箱子</h1><Link href={back}>返回箱子清單</Link></main>;
   return (
     <main className="work box-print-view">
-      <Link className="work-link" href={boxesPath}>返回箱子清單</Link>
+      <Link className="work-link" href={back}>返回箱子清單</Link>
       <header className="page-head">
-        <div><p className="kicker">{box.location}</p><h1>{box.label}</h1></div>
+        <div><p className="kicker">{ws.data.event?.name ?? box.location}</p><h1>{box.label}</h1></div>
         {active && <span className="tag live">盤點中</span>}
       </header>
       {notice && <p className="notice" role="status">{notice}</p>}
@@ -106,7 +108,7 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
           )}
           {unknown && (
             <section className="notice warning">
-              <p role="status">本輪清單找不到條碼 {unknown}。請核對吊牌，或手動輸入已有的完整商品 ID。</p>
+              <p role="status">{eventId ? "備貨清單" : "本輪清單"}找不到條碼 {unknown}。請核對吊牌，或手動輸入已有的完整商品 ID。</p>
               <button onClick={() => setUnknown("")}>繼續掃碼</button>
             </section>
           )}
@@ -172,7 +174,9 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
               </ul>
             </>
           ) : <p className="muted">完成第一次盤點後，這裡會顯示箱內商品。</p>}
-          {writable && !session && <p className="muted">開始一輪日常庫存盤點後，就能掃描這箱。</p>}
+          {writable && !session && !ws.data.event?.archived_at && (
+            <p className="muted">{eventId ? "匯入活動備貨清單後，就能掃描這箱。" : "開始一輪日常庫存盤點後，就能掃描這箱。"}</p>
+          )}
           {writable && session && !readyToCount && <p className="notice">盤點清單已更新，請重新整理後開始掃碼。</p>}
           <div className="actions">
             {readyToCount && (
@@ -184,7 +188,7 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
           </div>
         </section>
       )}
-      {label && <BoxLabel boxes={boxLabel} onClose={() => setLabel(false)} />}
+      {label && <BoxLabel boxes={boxLabel} eventId={eventId} onClose={() => setLabel(false)} />}
       {photo && <ProductPhotoDialog key={photo.product_id} row={photo} onClose={() => setPhoto(null)} />}
     </main>
   );

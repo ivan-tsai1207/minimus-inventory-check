@@ -28,7 +28,8 @@ export type ImportedProduct = {
   planned: number | null;
   note: string;
 };
-export type Mode = "inventory" | "event";
+export type Mode = "inventory" | "event" | "packing";
+export const packingQuantityLabel = "預計帶出件數";
 export const fields = (mode: Mode): Field[] => [
   "id",
   "name",
@@ -47,11 +48,14 @@ const known: Record<string, string[]> = {
   barcode: ["バーコード", "barcode", "條碼"],
 };
 const norm = (s: string) => s.toLowerCase().replace(/[\s_-]/g, "");
-export const defaultColumns = (header: Cell[]): Columns =>
+export const defaultColumns = (header: Cell[], mode?: Mode): Columns =>
   Object.fromEntries(
     Object.keys(labels).map((k) => [
       k,
-      known[k] ? header.findIndex((c) => known[k].includes(norm(c.text))) : -2,
+      known[k] ? header.findIndex((c) => known[k].includes(norm(c.text)))
+        : mode === "packing" && k === "expected"
+          ? header.findIndex((c) => ["預計帶出件數", "預計帶出數量", "備貨數量", "需求數量", "數量", "件數", "数量", "qty", "quantity"].includes(norm(c.text)))
+          : -2,
     ]),
   ) as Columns;
 export const headerIndex = (grid: Grid) =>
@@ -125,6 +129,8 @@ export function preview(grid: Grid, at: number, cols: Columns, mode: Mode) {
     : {};
   if (!grid[at] || cols.id < 0 || cols.name < 0)
     errors.push("請選擇商品 ID 與商品名欄。");
+  if (mode === "packing" && cols.expected < 0)
+    errors.push("請選擇「" + packingQuantityLabel + "」欄。");
   const selected = fields(mode)
     .filter((k) => cols[k] >= 0 && k !== "barcode")
     .map((k) => cols[k]);
@@ -194,7 +200,9 @@ export function preview(grid: Grid, at: number, cols: Columns, mode: Mode) {
       return null;
     }
     function qty(k: "expected" | "japan" | "taiwan" | "planned") {
-      return parseQuantity(read(k), labels[k], k === "planned");
+      const required = mode === "packing" && k === "expected";
+      if (required && !read(k)) errors.push("第 " + n + " 列缺少預計帶出件數。");
+      return parseQuantity(read(k), required ? packingQuantityLabel : labels[k], k === "planned");
     }
     if (storeColumns.size) {
       locationQuantities[id] = Object.fromEntries(

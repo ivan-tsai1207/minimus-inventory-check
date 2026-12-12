@@ -7,6 +7,7 @@ import {
   fields,
   headerIndex,
   labels,
+  packingQuantityLabel,
   preview,
   quantityPrompt,
   workbookGrid,
@@ -69,16 +70,17 @@ export default function ImportList({
   const header = grid[at] || [];
   const productFields: Field[] = ["id", "name", "color", "size", "barcode"];
   const quantityFields: Field[] =
-    mode === "inventory" ? ["expected"] : ["japan", "taiwan", "planned"];
+    mode === "event" ? ["japan", "taiwan", "planned"] : ["expected"];
   const problems = parsed.errors.filter(
     (message) => message !== quantityPrompt,
   );
   function columnSelect(key: Field) {
+    const label = mode === "packing" && key === "expected" ? packingQuantityLabel : labels[key];
     return (
       <label key={key}>
-        {labels[key]}
+        {label}
         <select
-          aria-label={labels[key]}
+          aria-label={label}
           value={cols[key]}
           onChange={(e) => {
             setCols({ ...cols, [key]: Number(e.target.value) });
@@ -104,7 +106,7 @@ export default function ImportList({
   }
   function chooseHeader(matrix: Grid, index: number) {
     setAt(index);
-    setCols(defaultColumns(matrix[index] || []));
+    setCols(defaultColumns(matrix[index] || [], mode));
     setChecked(false);
   }
   function show(matrix: Grid) {
@@ -214,7 +216,7 @@ export default function ImportList({
   }
   return (
     <section className="panel import-list">
-      <h2>{mode === "inventory" ? "載入盤點清單" : "匯入活動用貨"}</h2>
+      <h2>{mode === "packing" ? "匯入活動備貨清單" : mode === "inventory" ? "載入盤點清單" : "匯入活動用貨"}</h2>
       <fieldset disabled={loading || locked || submitting}>
         <form
           className="inline"
@@ -341,7 +343,8 @@ export default function ImportList({
                       <br />
                       <small>
                         {p.id}　
-                        {mode === "inventory"
+                        {mode === "packing" ? "預計帶出 " + (p.expected ?? "—") + " 件"
+                          : mode === "inventory"
                           ? "參考 " + (p.expected ?? "未提供")
                           : "日本 " +
                             (p.japan ?? "—") +
@@ -377,7 +380,7 @@ export default function ImportList({
                   </label>
                 </div>
               </details>
-            ) : (
+            ) : mode === "event" && (
               <>
                 <label>
                   這批用貨的基準時間（台灣）
@@ -431,7 +434,7 @@ export default function ImportList({
                 !title.trim()
               }
             >
-              {mode === "inventory" ? "確認清單並開始盤點" : "建立活動明細"}
+              {mode === "packing" ? "確認匯入備貨清單" : mode === "inventory" ? "確認清單並開始盤點" : "建立活動明細"}
             </button>
           </>
         )}

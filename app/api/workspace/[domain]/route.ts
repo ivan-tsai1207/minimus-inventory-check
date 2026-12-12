@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { workspaceMember, snapshot } from "@/lib/warehouse/server";
 import type { Domain } from "@/lib/warehouse/server";
-import { boxIdPattern } from "@/lib/warehouse/boxes";
+import { boxIdPattern, parseEventId } from "@/lib/warehouse/boxes";
 
 type Context = { params: Promise<{ domain: string }> };
 const reply = (value: unknown, status = 200) =>
@@ -10,12 +10,10 @@ const reply = (value: unknown, status = 200) =>
     headers: { "Cache-Control": "no-store" },
   });
 const valid = (domain: string): domain is Domain =>
-  domain === "inventory" || domain === "event" || domain === "events" || domain === "boxes";
-function requestedEvent(params: URLSearchParams) {
-  const raw = params.get("eventId") ?? "1";
-  return /^[1-9]\d{0,9}$/.test(raw) && Number(raw) <= 2147483647
-    ? Number(raw)
-    : null;
+  domain === "inventory" || domain === "event" || domain === "events" || domain === "boxes" || domain === "packing";
+function requestedEvent(domain: Domain, params: URLSearchParams) {
+  if (domain === "event") return parseEventId(params.get("eventId") ?? "1");
+  if (domain === "packing") return parseEventId(params.get("eventId") ?? "");
 }
 function requestedBox(params: URLSearchParams) {
   const id = params.get("boxId");
@@ -44,6 +42,8 @@ const messages: Record<string, string> = {
   BOX_COUNT_CLOSED: "這箱的盤點已結束，請重新核對。",
   BOX_CONFIRM_EMPTY: "請先確認這箱是空箱。",
   BOX_DRAFT_OPEN: "還有箱子正在盤點，請先完成或放棄該箱的暫存。",
+  PICK_LIST_REQUIRED: "請先匯入這場活動的備貨清單。",
+  PICK_UNKNOWN: "這個條碼未列在本次備貨清單上。",
   EVENT_EXISTS: "這一天已有同名活動，請調整活動名稱或日期。",
   INSUFFICIENT: "所選來源與位置的件數不足。",
   RETURN_LIMIT: "請先確認預計歸還數，寄出數不能超過計畫。",
@@ -64,6 +64,7 @@ async function receiptReply(
   receipt: unknown,
   includeSnapshot: boolean,
   scopeId?: number | string,
+  boxId?: string,
 ) {
   if (!includeSnapshot || !receipt) return reply({ receipt });
   try {
@@ -71,6 +72,7 @@ async function receiptReply(
       domain,
       scopeId === undefined ? undefined : String(scopeId),
       auth.supabase,
+      boxId,
     );
     return reply({ receipt, data });
   } catch {
@@ -84,8 +86,8 @@ export async function GET(req: Request, ctx: Context) {
   const auth = await member();
   if (!auth) return reply({ error: "請重新登入或確認帳號狀態。" }, 403);
   const params = new URL(req.url).searchParams;
-  const eventId = domain === "event" ? requestedEvent(params) : undefined;
-  const boxId = domain === "boxes" ? requestedBox(params) : undefined;
+  const eventId = requestedEvent(domain, params);
+  const boxId = domain === "boxes" || domain === "packing" ? requestedBox(params) : undefined;
   if (eventId === null) return reply({ error: "活動編號無效。" }, 400);
   if (boxId === null) return reply({ error: "箱號連結無效。" }, 400);
   if (domain === "inventory" && params.has("rowAudit")) {
@@ -117,6 +119,10 @@ export async function GET(req: Request, ctx: Context) {
           : domain === "boxes"
             ? boxId ? data.result?.box === boxId && data.command.startsWith("box/") && data.command !== "box/create"
               : data.command === "box/create"
+          : domain === "packing"
+            ? data.result?.activity === eventId && (boxId
+              ? data.result?.box === boxId && data.command.startsWith("packing/") && data.command !== "packing/create"
+              : data.command === "packing/create" || data.command === "packing/import")
           : domain === "events"
             ? data.command === "event/create"
             : data.command.startsWith("event/") &&
@@ -133,6 +139,7 @@ export async function GET(req: Request, ctx: Context) {
           data?.result ?? null,
           params.get("snapshot") === "1",
           eventId ?? boxId,
+          boxId,
         );
   }
   try {
@@ -141,6 +148,7 @@ export async function GET(req: Request, ctx: Context) {
         domain,
         domain === "inventory" ? params.get("id") || undefined : String(eventId ?? boxId ?? "") || undefined,
         auth.supabase,
+        boxId,
       ),
     });
   } catch {
@@ -181,14 +189,12 @@ export async function POST(req: Request, ctx: Context) {
     Array.isArray(body.data)
   )
     return reply({ error: "操作格式錯誤。" }, 400);
-  const eventId =
-    domain === "event"
-      ? requestedEvent(new URL(req.url).searchParams)
-      : undefined;
-  const boxId = domain === "boxes" ? requestedBox(new URL(req.url).searchParams) : undefined;
-  if (domain === "boxes" && (boxId === null ||
-      (boxId ? body.action === "create" || body.data.box !== boxId
-             : body.action !== "create" || "box" in body.data))) {
+  const params = new URL(req.url).searchParams;
+  const eventId = requestedEvent(domain, params);
+  const boxId = domain === "boxes" || domain === "packing" ? requestedBox(params) : undefined;
+  const listAction = body.action === "create" || (domain === "packing" && body.action === "import");
+  if ((domain === "boxes" || domain === "packing") && (boxId === null ||
+      (boxId ? listAction || body.data.box !== boxId : !listAction || "box" in body.data))) {
     return reply({ error: "操作與所選箱號不符。" }, 400);
   }
   if (
@@ -196,10 +202,12 @@ export async function POST(req: Request, ctx: Context) {
     (domain === "event" &&
       (body.action === "create" || (body.data.eventId ?? 1) !== eventId)) ||
     (domain === "events" &&
-      (body.action !== "create" || "eventId" in body.data))
+      (body.action !== "create" || "eventId" in body.data)) ||
+    (domain === "packing" && body.data.eventId !== eventId)
   )
     return reply({ error: "操作與所選活動不符。" }, 400);
   const command = domain === "boxes" ? "warehouse_box_write"
+    : domain === "packing" ? "activity_packing_write"
     : domain === "inventory" ? "warehouse_write"
     : domain === "event" && body.action.startsWith("count_") ? "activity_count_write"
     : "activity_write";
@@ -218,6 +226,7 @@ export async function POST(req: Request, ctx: Context) {
       data,
       body.returnSnapshot === true,
       eventId ?? boxId ?? undefined,
+      boxId ?? undefined,
     );
   if (messages[error.message]) {
     const sku =
@@ -231,6 +240,8 @@ export async function POST(req: Request, ctx: Context) {
   }
   if (error.code === "23505" && domain === "boxes" && body.action === "create")
     return reply({ error: "這個地點已有相同箱號，請選擇清單中的箱子。" }, 409);
+  if (error.code === "23505" && domain === "packing" && body.action === "create")
+    return reply({ error: "這場活動已有相同箱號，請選擇清單中的箱子。" }, 409);
   if (error.code === "23505")
     return reply(
       { error: "已有進行中的盤點，或品項已存在。請核對最新資料。" },

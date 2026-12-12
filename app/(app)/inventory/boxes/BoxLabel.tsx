@@ -8,9 +8,10 @@ export type LabelBox = Pick<WarehouseBox, "id" | "label">;
 type Label = LabelBox & { image: string };
 const labelsPerPage = 12;
 
-export default function BoxLabel({ boxes, batch = false, onClose }: {
+export default function BoxLabel({ boxes, batch = false, eventId, onClose }: {
   boxes: LabelBox[];
   batch?: boolean;
+  eventId?: number;
   onClose: () => void;
 }) {
   const title = useRef<HTMLHeadingElement>(null);
@@ -28,7 +29,7 @@ export default function BoxLabel({ boxes, batch = false, onClose }: {
     const origin = window.location.origin;
     void import("qrcode")
       .then(({ toDataURL }) => Promise.all(boxes.map(async (box) => {
-        const url = new URL(boxPath(box.id), origin).href;
+        const url = new URL(boxPath(box.id, eventId), origin).href;
         const image = await toDataURL(url, { scale: 12, margin: 4, errorCorrectionLevel: "M" });
         const preload = new window.Image();
         preload.src = image;
@@ -38,7 +39,7 @@ export default function BoxLabel({ boxes, batch = false, onClose }: {
       .then((result) => { if (current) setLabels(result); })
       .catch(() => { if (current) setFailed(true); });
     return () => { current = false; };
-  }, [boxes]);
+  }, [boxes, eventId]);
 
   return (
     <section className="panel box-print-label" aria-label="QR 標籤預覽">

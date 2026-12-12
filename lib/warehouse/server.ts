@@ -3,11 +3,12 @@ import { cache } from "react";
 export const workspaceMember = cache(() =>
   requireRole(["admin", "manager", "operator", "viewer"]),
 );
-export type Domain = "inventory" | "event" | "events" | "boxes";
+export type Domain = "inventory" | "event" | "events" | "boxes" | "packing";
 export async function snapshot(
   domain: Domain,
   id?: string,
   connection?: Awaited<ReturnType<typeof workspaceMember>>["supabase"],
+  boxId?: string,
 ) {
   const supabase = connection ?? (await workspaceMember()).supabase;
   const request = () => {
@@ -18,6 +19,8 @@ export async function snapshot(
         return supabase.rpc("activity_list");
       case "boxes":
         return supabase.rpc("warehouse_box_snapshot", { p_box: id || null });
+      case "packing":
+        return supabase.rpc("activity_packing_snapshot", { p_event: Number(id), p_box: boxId || null });
       case "event":
         return supabase.rpc("activity_snapshot", { p_event: Number(id ?? 1) });
     }

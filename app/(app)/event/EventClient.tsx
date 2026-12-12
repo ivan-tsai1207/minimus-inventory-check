@@ -5,6 +5,7 @@ import { activityTables, remaining } from "@/lib/warehouse/activity";
 import type { Activity } from "@/lib/warehouse/activity";
 import { saveWorkbook } from "@/lib/warehouse/export";
 import { taipei } from "@/lib/warehouse/model";
+import { eventBoxesPath } from "@/lib/warehouse/boxes";
 import { useWorkspace } from "@/lib/warehouse/useWorkspace";
 import type { UserRole } from "@/lib/types";
 import Camera from "../components/Camera";
@@ -93,6 +94,7 @@ export default function EventClient({
           {event.archived_at ? "已封存" : "進行中"}
         </span>
       </header>
+      <Link className="box-entry" href={eventBoxesPath(event.id)}>備貨清單與裝箱</Link>
       <SaveState {...ws} />
       {(write || event.stock_count) && (
         <EventStockCount
