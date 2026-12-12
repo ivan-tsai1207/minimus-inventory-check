@@ -547,14 +547,30 @@ try {
   }
   if (process.env.TEST_SCREEN_DIR)
     await eventCount.locator(".camera").screenshot({ path: join(process.env.TEST_SCREEN_DIR, "event-count.png") });
+  await page.evaluate(() => { window.testTag = ""; });
+  await eventCount.getByText(cameraReady, { exact: true }).waitFor();
+  const eventWrites = /\/api\/workspace\/event\?eventId=1$/;
+  let eventAckDropped = false;
+  const dropEventAck = async (route) => {
+    if (!eventAckDropped && route.request().method() === "POST") {
+      eventAckDropped = true;
+      assert.equal((await route.fetch()).status(), 200);
+      return route.abort();
+    }
+    return route.continue();
+  };
+  await page.route(eventWrites, dropEventAck);
+  await page.evaluate(() => { window.testTag = "5901234123457"; });
+  await eventCount.locator(".camera").getByRole("button", { name: "重新核對並繼續" }).waitFor();
+  await page.unroute(eventWrites, dropEventAck);
   await page.reload();
-  await eventCount.getByText(/已盤 1／2 個品項 · 實盤 5 件/).waitFor();
+  await eventCount.getByText(/已盤 1／2 個品項 · 實盤 6 件/).waitFor();
   await eventCount.getByRole("button", { name: "完成活動盤點" }).click();
   const confirm = eventCount.getByRole("button", { name: "確認完成盤點" });
   assert.equal(await confirm.isEnabled(), false);
   await eventCount.getByLabel(/已檢查未盤到的 1 個品項/).check();
   await confirm.click();
-  await eventCount.getByText(/上次完成.*已盤 2／2 個品項 · 實盤 5 件/).waitFor();
+  await eventCount.getByText(/上次完成.*已盤 2／2 個品項 · 實盤 6 件/).waitFor();
   await page.locator(".event-items li").filter({ hasText: "測試外套" }).getByRole("button", { name: "查看品項" }).click();
   await page.getByLabel("作業", { exact: true }).selectOption("return");
   await page.getByLabel("貨品來源").selectOption("jp");
@@ -571,7 +587,7 @@ try {
     type: "buffer",
   }).Sheets;
   const ret = eventSheets["用貨及歸還"];
-  assert.deepEqual(["E5", "F5", "G5", "F6"].map((c) => eventSheets["活動盤點"][c].v), [20, 5, -15, 0]);
+  assert.deepEqual(["E5", "F5", "G5", "F6"].map((c) => eventSheets["活動盤點"][c].v), [20, 6, -14, 0]);
   assert.deepEqual(
     ["E2", "F2", "H2", "J2", "K2"].map((c) => ret[c].v),
     [19, 1, 18, 2, 0],

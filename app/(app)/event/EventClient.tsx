@@ -7,6 +7,7 @@ import { saveWorkbook } from "@/lib/warehouse/export";
 import { taipei } from "@/lib/warehouse/model";
 import { useWorkspace } from "@/lib/warehouse/useWorkspace";
 import type { UserRole } from "@/lib/types";
+import Camera from "../components/Camera";
 import ImportList from "../components/ImportList";
 import SaveState from "../components/SaveState";
 import EventMetadataForm from "./EventMetadataForm";
@@ -34,6 +35,7 @@ export default function EventClient({
     write = role !== "viewer" && !event.archived_at;
   const [query, setQuery] = useState(""),
     [sku, setSku] = useState(""),
+    [lookupOpen, setLookupOpen] = useState(false),
     [notice, setNotice] = useState("");
   const [exporting, setExporting] = useState(false);
   const [editing, setEditing] = useState<number | null>(null);
@@ -50,6 +52,7 @@ export default function EventClient({
     sent = event.items.reduce((n, i) => n + i.returned, 0);
   function select(id: string) {
     setSku(id);
+    setLookupOpen(false);
     setNotice("");
     requestAnimationFrame(() =>
       editor.current?.scrollIntoView({ block: "start" }),
@@ -98,6 +101,8 @@ export default function EventClient({
           send={ws.send}
           locked={ws.locked}
           paused={ws.paused}
+          saveStatus={ws}
+          onStart={() => setLookupOpen(false)}
         />
       )}
       {manage && write && editing !== null && (
@@ -157,6 +162,9 @@ export default function EventClient({
           >
             {exporting ? "正在匯出…" : "匯出活動及歸還 Excel"}
           </button>
+          {!!event.items.length && !lookupOpen && event.stock_count?.status !== "active" && (
+            <button onClick={() => setLookupOpen(true)}>掃碼找活動商品</button>
+          )}
           {manage && write && editing === null && (
             <button onClick={() => setEditing(event.revision)}>
               編輯活動資料
@@ -169,6 +177,17 @@ export default function EventClient({
           已於 {taipei(event.archived_at)} 封存 · {event.archived_by}　
           {event.archive_note}
         </p>
+      )}
+      {lookupOpen && event.stock_count?.status !== "active" && (
+        <Camera
+          paused={false}
+          onClose={() => setLookupOpen(false)}
+          onCode={(code) => {
+            const match = event.items.find((i) => i.sku === code || i.codes.includes(code));
+            if (match) select(match.sku);
+            else setNotice("活動清單中找不到條碼 " + code + "，請核對商品 ID。");
+          }}
+        />
       )}
       {notice && (
         <p className="notice warning" role="status">

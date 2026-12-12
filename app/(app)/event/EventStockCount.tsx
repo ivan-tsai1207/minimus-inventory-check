@@ -1,10 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import type { ComponentProps } from "react";
 import type { EventCount, EventCountRow } from "@/lib/warehouse/activity";
 import { signed, taipei } from "@/lib/warehouse/model";
 import type { Send } from "@/lib/warehouse/useWorkspace";
 import Camera from "../components/Camera";
+import SaveState from "../components/SaveState";
 
 type Props = {
   count?: EventCount;
@@ -12,9 +14,13 @@ type Props = {
   send: Send;
   locked: boolean;
   paused: boolean;
+  saveStatus: ComponentProps<typeof SaveState>;
+  onStart: () => void;
 };
 
-export default function EventStockCount({ count, write, send, locked, paused }: Props) {
+export default function EventStockCount({
+  count, write, send, locked, paused, saveStatus, onStart,
+}: Props) {
   const [camera, setCamera] = useState(false);
   const [recentSku, setRecentSku] = useState("");
   const [outside, setOutside] = useState("");
@@ -33,6 +39,7 @@ export default function EventStockCount({ count, write, send, locked, paused }: 
   const total = rows.reduce((sum, row) => sum + (row.actual ?? 0), 0);
 
   async function start() {
+    onStart();
     if (await send("count_start", {})) {
       setRecentSku("");
       setOutside("");
@@ -43,7 +50,8 @@ export default function EventStockCount({ count, write, send, locked, paused }: 
 
   function scan(code: string) {
     if (!count || !active || paused || outside) return;
-    const row = rows.find((r) => r.sku === code || r.codes.includes(code));
+    const row = rows.find((r) => r.sku === code)
+      ?? rows.find((r) => r.codes.includes(code));
     if (row) {
       setRecentSku(row.sku);
       void send("count_scan", { count: count.id, sku: row.sku, code });
@@ -55,11 +63,11 @@ export default function EventStockCount({ count, write, send, locked, paused }: 
   async function addScanned() {
     if (!count || !outside) return;
     const code = outside;
-    setOutside("");
     if (await send("count_scan", { count: count.id, code, outside: true })) {
       // The next snapshot contains the new row. Show its result by barcode.
       setRecentSku(code);
     }
+    setOutside("");
   }
 
   async function close() {
@@ -101,6 +109,7 @@ export default function EventStockCount({ count, write, send, locked, paused }: 
       )}
       {showCamera && (
         <Camera paused={paused || !!outside} onCode={scan} onClose={() => { setCamera(false); setOutside(""); }}>
+          <SaveState {...saveStatus} />
           {outside ? (
             <div className="recent">
               <p>條碼 <span className="mono">{outside}</span> 未列在這次盤點。</p>
@@ -161,13 +170,21 @@ export default function EventStockCount({ count, write, send, locked, paused }: 
                   e.preventDefault();
                   if (!/^\d+$/.test(editing.qty) || Number(editing.qty) > 2147483647) return;
                   const { version } = editing.row;
-                  setEditing(null);
-                  await send("count_set", { count: count.id, sku: row.sku, qty: Number(editing.qty), version });
+                  if (await send("count_set", { count: count.id, sku: row.sku, qty: Number(editing.qty), version })) {
+                    setEditing(null);
+                  }
                 }}>
                   <label>實盤件數<input required inputMode="numeric" pattern="[0-9]+" value={editing.qty}
                     onChange={(e) => setEditing({ ...editing, qty: e.target.value })} /></label>
+                  {editing.row.version !== row.version && (
+                    <p role="status">數量已更新。請核對上方實盤件數後再儲存。</p>
+                  )}
                   <div className="actions">
-                    <button className="primary" disabled={locked}>儲存實盤件數</button>
+                    {editing.row.version === row.version ? (
+                      <button className="primary" disabled={locked}>儲存實盤件數</button>
+                    ) : (
+                      <button type="button" onClick={() => setEditing({ ...editing, row })}>已核對新數量</button>
+                    )}
                     <button type="button" onClick={() => setEditing(null)}>取消</button>
                   </div>
                 </form>
