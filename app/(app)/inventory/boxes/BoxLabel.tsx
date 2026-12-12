@@ -14,7 +14,7 @@ export default function BoxLabel({ box, onClose }: { box: WarehouseBox; onClose:
     const url = new URL(boxPath(box.id), window.location.origin).href;
     void import("qrcode")
       .then(({ toDataURL }) => toDataURL(url, {
-        width: 720,
+        scale: 12,
         margin: 4,
         errorCorrectionLevel: "M",
       }))

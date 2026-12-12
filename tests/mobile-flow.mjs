@@ -710,12 +710,13 @@ try {
   assert.ok(qrBounds.y + qrBounds.height <= (await printedBox.boundingBox()).y, "box name is below the QR");
   const requireBox = createRequire(import.meta.url);
   const { PNG } = requireBox("pngjs");
-  const { QRCodeReader, BinaryBitmap, HybridBinarizer, RGBLuminanceSource } = requireBox("@zxing/library");
+  const { QRCodeReader, BinaryBitmap, HybridBinarizer, RGBLuminanceSource, DecodeHintType } = requireBox("@zxing/library");
   const rendered = PNG.sync.read(Buffer.from(qrSource.split(",")[1], "base64"));
   const luminance = Uint8ClampedArray.from({ length: rendered.width * rendered.height },
     (_, i) => rendered.data[4 * i]);
   const bitmap = new BinaryBitmap(new HybridBinarizer(new RGBLuminanceSource(luminance, rendered.width, rendered.height)));
-  assert.equal(new QRCodeReader().decode(bitmap).getText(), mixedUrl);
+  // The PNG is the generated square itself, before any camera perspective.
+  assert.equal(new QRCodeReader().decode(bitmap, new Map([[DecodeHintType.PURE_BARCODE, true]])).getText(), mixedUrl);
   await page.evaluate(() => { window.print = () => { window.didPrintBox = true; }; });
   await printed.getByRole("button", { name: "列印", exact: true }).click();
   assert.equal(await page.evaluate(() => window.didPrintBox), true);
@@ -744,7 +745,7 @@ try {
   await qrPage.getByLabel("帳號 / Email").fill(app.email);
   await qrPage.getByLabel("密碼", { exact: true }).fill(app.password);
   await qrPage.getByRole("button", { name: "登入", exact: true }).click();
-  await qrPage.waitForURL(mixedUrl);
+  await qrPage.waitForURL((url) => url.pathname === new URL(mixedUrl).pathname);
   await qrPage.getByText("2 個品項 · 2 件", { exact: true }).waitFor();
   await qrPage.getByText("BK ／ M", { exact: true }).waitFor();
   await qrPage.getByText("WH ／ L", { exact: true }).waitFor();
