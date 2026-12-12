@@ -798,16 +798,46 @@ try {
   assert.equal(await page.getByRole("button", { name: "收起鏡頭" }).count(), 0);
   const firstTwoTimes = await history.locator("time").evaluateAll((entries) => entries.slice(0, 2).map((entry) => entry.dateTime));
   assert.ok(Date.parse(firstTwoTimes[0]) > Date.parse(firstTwoTimes[1]));
-  assert.match(await history.locator("time").first().textContent(), /\d{2}:\d{2}:\d{2}\.\d{3}$/);
-  await page.getByRole("button", { name: /減 1 件 · 測試外套/ }).click();
+  assert.match(await history.locator("time").first().textContent(), /\d{2}:\d{2}:\d{2}$/);
+  let releaseUndo;
+  const undoResponseGate = new Promise((resolve) => { releaseUndo = resolve; });
+  const holdUndo = async (route) => {
+    if (route.request().method() === "POST" && route.request().postDataJSON()?.action === "undo_scan")
+      await undoResponseGate;
+    await route.continue();
+  };
+  await page.route(boxWrites, holdUndo);
+  try {
+    await history.getByRole("button", { name: "取消這筆", exact: true }).nth(1).click();
+    await history.getByRole("button", { name: "取消中…", exact: true }).waitFor();
+  } finally {
+    releaseUndo();
+  }
   await page.getByText("1 個品項 · 2 件", { exact: true }).waitFor();
+  await page.unroute(boxWrites, holdUndo);
   await history.locator("time").nth(5).waitFor();
   assert.deepEqual(await history.locator("li strong").allTextContents(),
-    ["減 1 件", "掃碼 +1", "掃碼 +1", "減 1 件", "掃碼 +1", "掃碼 +1"]);
+    ["取消掃碼 −1", "掃碼 +1", "掃碼 +1", "減 1 件", "掃碼 +1", "掃碼 +1"]);
+  assert.equal(await history.locator("li").nth(2).getByText("已取消", { exact: true }).count(), 1);
+  let confirmedHistoryReads = 0;
+  const isConfirmedHistory = (request) => {
+    const url = new URL(request.url());
+    return url.pathname === "/api/workspace/boxes" && url.searchParams.has("boxHistory") && !url.searchParams.has("draft");
+  };
+  const countConfirmedHistory = (request) => { if (isConfirmedHistory(request)) confirmedHistoryReads++; };
+  page.on("request", countConfirmedHistory);
+  const preloaded = page.waitForResponse((response) => isConfirmedHistory(response.request()));
   await finishBox();
+  await preloaded;
   await page.getByText("1 個品項 · 2 件", { exact: true }).waitFor();
   await history.getByText("盤點時間紀錄", { exact: true }).click();
   await history.locator("time").nth(5).waitFor();
+  await history.getByText("盤點時間紀錄", { exact: true }).click();
+  await history.locator("time").last().waitFor({ state: "hidden" });
+  await history.getByText("盤點時間紀錄", { exact: true }).click();
+  await history.locator("time").nth(5).waitFor();
+  assert.equal(confirmedHistoryReads, 1);
+  page.off("request", countConfirmedHistory);
   await page.setViewportSize({ width: 390, height: 844 });
   const tally = (await (await ctx.request.get(app.base + "/api/workspace/inventory")).json()).data;
   assert.deepEqual(tally.rows.map(({qty, box_qty}) => [qty, box_qty]), [[3, 3], [1, 1]]);
@@ -965,11 +995,17 @@ try {
   await scanBoxTag("4006381333931", "測試襯衫", 1);
   await history.getByText("盤點時間紀錄", { exact: true }).click();
   await history.locator("time").waitFor();
-  const eventScanTime = await history.locator("time").getAttribute("datetime");
+  await history.getByRole("button", { name: "取消這筆", exact: true }).click();
+  await page.getByText("1 個品項 · 1 件", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "掃吊牌", exact: true }).click();
+  await page.getByText(cameraReady, { exact: true }).waitFor();
+  await scanBoxTag("5901234123457", "測試外套", 1);
+  await history.getByText("盤點時間紀錄", { exact: true }).click();
+  const eventScanTime = await history.locator("time").first().getAttribute("datetime");
   await finishBox();
   await page.getByText("2 個品項 · 2 件", { exact: true }).waitFor();
   await history.getByText("盤點時間紀錄", { exact: true }).click();
-  assert.equal(await history.locator("time").getAttribute("datetime"), eventScanTime);
+  assert.equal(await history.locator("time").first().getAttribute("datetime"), eventScanTime);
   const eventPhoto = page.getByRole("button", { name: /查看商品照片 · 測試外套/ });
   await checkThumbnail(eventPhoto);
   await page.getByRole("link", { name: "返回箱子清單", exact: true }).click();

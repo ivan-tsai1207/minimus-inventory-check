@@ -46,6 +46,7 @@ const messages: Record<string, string> = {
   BOX_REMOVED: "這個箱子已刪除，請返回箱子清單。",
   BOX_HAS_ITEMS: "這箱還有商品。請先移到其他箱子，再刪除。",
   BOX_INSUFFICIENT: "來源箱內的件數不足，請核對最新清單。",
+  SCAN_NOT_CANCELLABLE: "這筆掃碼目前無法取消。請核對箱內件數與操作紀錄。",
   PICK_LIST_REQUIRED: "請先匯入這場活動的備貨清單。",
   EMPTY_PICK_LIST: "所選數量欄沒有 1 件以上的品項。",
   PICK_UNKNOWN: "這個條碼未列在本次備貨清單上。",
@@ -250,7 +251,9 @@ export async function POST(req: Request, ctx: Context) {
     : domain === "inventory" ? "warehouse_write"
     : domain === "event" && body.action.startsWith("count_") ? "activity_count_write"
     : "activity_write";
-  const { data, error } = domain === "boxes" && body.action === "pickup_activity"
+  const { data, error } = (domain === "boxes" || domain === "packing") && body.action === "undo_scan"
+    ? await auth.supabase.rpc("box_cancel_scan", { p_request: body.key, p_data: body.data, p_event: eventId ?? null })
+    : domain === "boxes" && body.action === "pickup_activity"
     ? await auth.supabase.rpc("activity_pickup_from_warehouse", { p_request: body.key, p_data: body.data })
     : (domain === "inventory" || domain === "boxes") && body.action === "add_product"
     ? await auth.supabase.rpc("warehouse_add_product", { p_request: body.key, p_data: body.data })

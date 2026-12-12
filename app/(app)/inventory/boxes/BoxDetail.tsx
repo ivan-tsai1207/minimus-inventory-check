@@ -123,6 +123,13 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
     return ws.send(action, { session, box: id, count: active.id, ...fields });
   }
 
+  async function undoScan(sku: string, operation: string, version: number, draftId?: string) {
+    setNotice("");
+    const saved = await ws.send("undo_scan", { box: id, sku, operation, version, draft: draftId });
+    if (saved) setNotice("已取消這筆掃碼，扣回 1 件。");
+    return saved;
+  }
+
   function scan(code: string) {
     if (ws.paused || !active || unknown || photo || confirmation || picking || returning || searching || adding) return;
     const row = catalog.get(code);
@@ -277,7 +284,9 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
                       onClick={() => void modify("subtract", { row: item.id, version: active.revision })}>減 1</button>
                   </div>
                   <BoxItemHistory key={active.id} box={id} eventId={eventId} sku={item.product_id}
-                    draft={active.id} revision={active.revision} onOpen={() => {
+                    draft={active.id} revision={active.revision} locked={ws.locked || !!confirmation || searching}
+                    onUndo={(operation) => undoScan(item.product_id, operation, active.revision, active.id)}
+                    onOpen={() => {
                       if (camera) setClearBeforeCount(true);
                       setCamera(false);
                       setUnknown("");
@@ -312,7 +321,10 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
                         </button>
                       )}
                     </div>
-                    <BoxItemHistory box={id} eventId={eventId} sku={item.product_id} revision={confirmed.revision} />
+                    <BoxItemHistory box={id} eventId={eventId} sku={item.product_id} revision={confirmed.revision}
+                      preload={item.id === items?.[0]?.id && !query}
+                      locked={ws.locked || !!moving || settings || searching || !!draft}
+                      onUndo={canManage && !draft ? (operation) => undoScan(item.product_id, operation, confirmed.revision) : undefined} />
                     {moving === item.id && canManage && !draft && (
                       <MoveBoxItem item={item} box={box} targets={targets} locked={ws.locked}
                         send={manage} onClose={() => setMoving(null)} />
