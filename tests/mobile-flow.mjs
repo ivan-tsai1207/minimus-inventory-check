@@ -682,9 +682,10 @@ try {
     await page.getByRole("button", { name: "開始盤這箱", exact: true }).click();
     await page.getByText(cameraReady, { exact: true }).waitFor();
   }
-  async function scanBoxTag(code, qty) {
+  async function scanBoxTag(code, name, qty) {
     await page.evaluate((tag) => { window.testTag = tag; }, code);
-    await page.locator(".recent").getByText("本箱已儲存 " + qty + " 件", { exact: true }).waitFor();
+    const reading = page.locator(".recent").filter({ hasText: name });
+    await reading.getByText("本箱已儲存 " + qty + " 件", { exact: true }).waitFor();
     await page.evaluate(() => { window.testTag = ""; });
     await page.getByText(cameraReady, { exact: true }).waitFor();
   }
@@ -694,8 +695,8 @@ try {
     await page.getByRole("heading", { name: "箱內清單", exact: true }).waitFor();
   }
   await addBox("BOX-001");
-  await scanBoxTag("5901234123457", 1);
-  await scanBoxTag("4006381333931", 1);
+  await scanBoxTag("5901234123457", "測試外套", 1);
+  await scanBoxTag("4006381333931", "測試襯衫", 1);
   await finishBox();
   await page.getByText("2 個品項 · 2 件", { exact: true }).waitFor();
   const mixedUrl = page.url();
@@ -703,7 +704,8 @@ try {
   const printed = page.getByRole("region", { name: "QR 標籤預覽" });
   const qr = printed.getByRole("img", { name: "開啟箱內清單的 QR Code" });
   const qrSource = await qr.getAttribute("src");
-  const printedBox = printed.locator("figcaption strong").getByText("BOX-001", { exact: true });
+  const printedBox = printed.locator("figcaption strong");
+  assert.equal(await printedBox.innerText(), "BOX-001");
   const qrBounds = await qr.boundingBox();
   assert.ok(qrBounds.y + qrBounds.height <= (await printedBox.boundingBox()).y, "box name is below the QR");
   const requireBox = createRequire(import.meta.url);
@@ -726,8 +728,8 @@ try {
   await page.getByRole("link", { name: "返回箱子清單" }).click();
 
   await addBox("BOX-002");
-  await scanBoxTag("5901234123457", 1);
-  await scanBoxTag("5901234123457", 2);
+  await scanBoxTag("5901234123457", "測試外套", 1);
+  await scanBoxTag("5901234123457", "測試外套", 2);
   await page.getByRole("button", { name: /減 1 件 · 測試外套/ }).click();
   await page.getByText("1 個品項 · 1 件", { exact: true }).waitFor();
   await finishBox();
