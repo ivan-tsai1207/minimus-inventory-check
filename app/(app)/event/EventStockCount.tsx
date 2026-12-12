@@ -12,6 +12,8 @@ import RestoreUncounted from "../components/RestoreUncounted";
 
 type Props = {
   boxesHref: string;
+  pickingItems: number;
+  ledgerItems: number;
   count?: EventCount;
   write: boolean;
   send: Send;
@@ -22,7 +24,7 @@ type Props = {
 };
 
 export default function EventStockCount({
-  boxesHref, count, write, send, locked, paused, saveStatus, onStart,
+  boxesHref, pickingItems, ledgerItems, count, write, send, locked, paused, saveStatus, onStart,
 }: Props) {
   const [camera, setCamera] = useState(false);
   const [recentSku, setRecentSku] = useState("");
@@ -89,7 +91,10 @@ export default function EventStockCount({
   return (
     <section className="panel" aria-labelledby="event-count-heading">
       <h2 id="event-count-heading">活動掃碼盤點</h2>
-      {!count && <p>逐件掃描這場活動的現場用貨和仍在台灣的活動貨品。</p>}
+      {!count && <p>{pickingItems > 0
+        ? "已匯入備貨清單，可直接開始掃碼。"
+        : ledgerItems > 0 ? "逐件掃描這場活動的現場用貨和仍在台灣的活動貨品。"
+          : "可先匯入備貨清單，或掃描已登記的商品。"}</p>}
       {count && (
         <p className="muted">
           {active ? "盤點中" : "上次完成 " + taipei(count.closed_at)} · 已盤 {rows.length - unchecked}／{rows.length} 個品項 · 實盤 {total} 件

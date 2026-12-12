@@ -5,6 +5,7 @@ import type { FormEvent } from "react";
 export default function EventMetadataForm({
   name = "",
   date = "",
+  allowMissingDate = false,
   locked,
   submitLabel,
   onSave,
@@ -12,6 +13,7 @@ export default function EventMetadataForm({
 }: {
   name?: string;
   date?: string;
+  allowMissingDate?: boolean;
   locked: boolean;
   submitLabel: string;
   onSave: (name: string, date: string) => Promise<boolean>;
@@ -22,7 +24,7 @@ export default function EventMetadataForm({
   const [saving, setSaving] = useState(false);
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (saving || locked || !title.trim() || !eventDate) return;
+    if (saving || locked || !title.trim() || (!eventDate && !allowMissingDate)) return;
     setSaving(true);
     try {
       if (await onSave(title.trim(), eventDate)) onClose();
@@ -47,14 +49,14 @@ export default function EventMetadataForm({
             活動日期
             <input
               type="date"
-              required
+              required={!allowMissingDate}
               value={eventDate}
               onChange={(e) => setEventDate(e.target.value)}
             />
           </label>
         </div>
         <div className="actions">
-          <button className="primary" disabled={!title.trim() || !eventDate}>
+          <button className="primary" disabled={!title.trim() || (!eventDate && !allowMissingDate)}>
             {saving ? "正在儲存…" : submitLabel}
           </button>
           <button type="button" onClick={onClose}>

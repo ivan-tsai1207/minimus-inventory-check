@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { activityTables, remaining } from "@/lib/warehouse/activity";
 import type { Activity } from "@/lib/warehouse/activity";
@@ -25,13 +26,15 @@ export default function EventClient({
   initial,
   actor,
   role,
+  canManageActivity,
 }: {
   initial: Activity;
   actor: string;
   role: UserRole;
+  canManageActivity: boolean;
 }) {
   const ws = useWorkspace("event", actor, initial, initial.id),
-    event = ws.data,
+    event = ws.data ?? initial,
     manage = role === "admin" || role === "manager",
     write = role !== "viewer" && !event.archived_at;
   const [query, setQuery] = useState(""),
@@ -39,7 +42,9 @@ export default function EventClient({
     [lookupOpen, setLookupOpen] = useState(false),
     [notice, setNotice] = useState("");
   const [exporting, setExporting] = useState(false);
-  const [editing, setEditing] = useState<number | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [management, setManagement] = useState<{ action: "edit" | "archive" | "delete"; version: number } | null>(null);
+  const router = useRouter();
   const [limit, setLimit] = useState(30),
     editor = useRef<HTMLDivElement>(null),
     item = event.items.find((i) => i.sku === sku);
@@ -76,6 +81,11 @@ export default function EventClient({
       setExporting(false);
     }
   }
+  function choose(action: "edit" | "archive" | "delete") {
+    setManagement({ action, version: event.revision });
+  }
+  const countActive = event.stock_count?.status === "active";
+  if (!ws.data) return <main className="work"><h1>活動已刪除</h1><Link href="/event">返回活動用貨</Link></main>;
   return (
     <main className="work">
       <Link href="/event" className="event-back">
@@ -90,14 +100,73 @@ export default function EventClient({
             <p className="muted">日期待補</p>
           )}
         </div>
-        <span className={event.archived_at ? "tag" : "tag live"}>
-          {event.archived_at ? "已封存" : "進行中"}
-        </span>
+        <div className="actions event-header-actions">
+          <span className={event.archived_at ? "tag" : "tag live"}>
+            {event.archived_at ? "已封存" : "進行中"}
+          </span>
+          {canManageActivity && <button aria-expanded={settingsOpen} aria-controls={settingsOpen ? "event-settings" : undefined}
+            onClick={() => { setSettingsOpen(!settingsOpen); setManagement(null); }}>
+            活動設定
+          </button>}
+        </div>
       </header>
       <SaveState {...ws} />
+      {canManageActivity && settingsOpen && (
+        <section id="event-settings" className="panel" aria-label="活動設定">
+          {management === null && (
+            <>
+              <div className="actions">
+                {write && <button onClick={() => choose("edit")}>變更活動名稱或日期</button>}
+                {write && <button disabled={countActive} onClick={() => choose("archive")}>封存活動</button>}
+                <button disabled={countActive} onClick={() => choose("delete")}>刪除活動</button>
+              </div>
+              {countActive && <p className="muted">請先完成或取消本輪活動盤點，再封存或刪除活動。</p>}
+            </>
+          )}
+          {write && management?.action === "edit" && (
+            <>
+              <h2>變更活動名稱或日期</h2>
+              {management.version !== event.revision ? (
+                <div className="notice" role="status">
+                  <p>活動有新紀錄，請先載入最新資料。</p>
+                  <div className="actions">
+                    <button onClick={() => choose("edit")}>載入最新資料</button>
+                    <button onClick={() => setManagement(null)}>取消</button>
+                  </div>
+                </div>
+              ) : (
+                <EventMetadataForm name={event.name} date={event.event_date ?? ""}
+                  allowMissingDate={event.event_date === null} locked={ws.locked}
+                  submitLabel="儲存活動資料"
+                  onSave={(name, date) => ws.send("update", { name, date, version: management.version })}
+                  onClose={() => setManagement(null)} />
+              )}
+            </>
+          )}
+          {write && management?.action === "archive" && !countActive && (
+            <><h2>封存活動</h2><ArchiveForm event={event} send={ws.send} locked={ws.locked}
+              onClose={() => setManagement(null)} /></>
+          )}
+          {management?.action === "delete" && (
+            <>
+              <h2>刪除活動</h2>
+              <p>確認將「{event.name}」及其備貨、箱子和盤點資料從活動清單移除？</p>
+              <div className="actions">
+                <button disabled={ws.locked || countActive} onClick={async () => {
+                  if (await ws.send("delete_event", { version: management.version, confirmed: true }))
+                    router.replace("/event");
+                }}>確認刪除活動</button>
+                <button disabled={ws.locked} onClick={() => setManagement(null)}>取消</button>
+              </div>
+            </>
+          )}
+        </section>
+      )}
       {write || event.stock_count ? (
         <EventStockCount
           boxesHref={eventBoxesPath(event.id)}
+          pickingItems={event.picking_count_items ?? 0}
+          ledgerItems={event.items.length}
           count={event.stock_count}
           write={write}
           send={ws.send}
@@ -108,33 +177,6 @@ export default function EventClient({
         />
       ) : (
         <div className="actions"><Link className="box-entry" href={eventBoxesPath(event.id)}>備貨清單與裝箱</Link></div>
-      )}
-      {manage && write && editing !== null && (
-        <section className="panel">
-          <h2>編輯活動資料</h2>
-          {editing !== event.revision ? (
-            <div className="notice" role="status">
-              <p>活動有新紀錄，請先核對上方的名稱和日期。</p>
-              <div className="actions">
-                <button onClick={() => setEditing(event.revision)}>
-                  載入最新資料
-                </button>
-                <button onClick={() => setEditing(null)}>結束編輯</button>
-              </div>
-            </div>
-          ) : (
-            <EventMetadataForm
-              name={event.name}
-              date={event.event_date ?? ""}
-              locked={ws.locked}
-              submitLabel="儲存活動資料"
-              onSave={(name, date) =>
-                ws.send("update", { name, date, version: editing })
-              }
-              onClose={() => setEditing(null)}
-            />
-          )}
-        </section>
       )}
       <section className="panel">
         <h2>用貨總數</h2>
@@ -168,11 +210,6 @@ export default function EventClient({
           </button>
           {!!event.items.length && !lookupOpen && event.stock_count?.status !== "active" && (
             <button onClick={() => setLookupOpen(true)}>掃碼找活動商品</button>
-          )}
-          {manage && write && editing === null && (
-            <button onClick={() => setEditing(event.revision)}>
-              編輯活動資料
-            </button>
           )}
         </div>
       </section>
@@ -306,9 +343,6 @@ export default function EventClient({
           <button onClick={() => setLimit(limit + 30)}>顯示更多</button>
         )}
       </section>
-      {write && manage && event.stock_count?.status !== "active" && (
-        <ArchiveForm event={event} send={ws.send} locked={ws.locked} />
-      )}
     </main>
   );
 }

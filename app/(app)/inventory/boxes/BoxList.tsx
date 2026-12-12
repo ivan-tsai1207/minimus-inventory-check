@@ -20,6 +20,7 @@ export default function BoxList({ actor, initial, writable }: {
 }) {
   const eventId = initial.event?.id;
   const ws = useWorkspace(eventId ? "packing" : "boxes", actor, initial, eventId);
+  const data = ws.data ?? initial;
   const router = useRouter();
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -28,24 +29,25 @@ export default function BoxList({ actor, initial, writable }: {
   const [selecting, setSelecting] = useState(false);
   const [checked, setChecked] = useState(new Set<string>());
   const [printing, setPrinting] = useState<LabelBox[] | null>(null);
-  const boxes = ws.data.boxes ?? [];
+  const boxes = data.boxes ?? [];
   const printable = boxes.filter((box) => box.confirmed_at);
   const selected = printable.filter((box) => checked.has(box.id));
   const allSelected = printable.length > 0 && selected.length === printable.length;
-  const event = ws.data.event;
+  const event = data.event;
   const canWrite = writable && !event?.archived_at;
-  const quantityColumns = ws.data.plan?.quantity_columns ?? [];
+  const quantityColumns = data.plan?.quantity_columns ?? [];
   const effectiveFilter = quantityColumns[quantityFilter] ? quantityFilter : -1;
-  const checklist = (ws.data.checklist ?? []).filter((item) =>
+  const checklist = (data.checklist ?? []).filter((item) =>
     effectiveFilter < 0 || (item.quantities?.[effectiveFilter] ?? 0) > 0);
 
   useEffect(() => {
     if (!created) return;
-    const box = ws.data.boxes?.find((entry) =>
+    const box = data.boxes?.find((entry) =>
       entry.label === created.label && entry.location === created.location);
     if (box) router.push(boxPath(box.id, eventId));
-  }, [created, eventId, router, ws.data.boxes]);
+  }, [created, eventId, router, data.boxes]);
 
+  if (!ws.data) return <main className="work"><h1>找不到箱子清單</h1><Link href={eventId ? "/event" : "/inventory"}>返回</Link></main>;
   if (printing) {
     return (
       <main className="work box-print-view">
@@ -66,13 +68,103 @@ export default function BoxList({ actor, initial, writable }: {
         )}
       </header>
       <SaveState {...ws} />
+      {adding && (
+        <section className="panel">
+          <h2>新增箱子</h2>
+          <form onSubmit={async (submission) => {
+            submission.preventDefault();
+            const fields = new FormData(submission.currentTarget);
+            const entry = {
+              label: String(fields.get("label")).trim(),
+              location: event ? undefined : String(fields.get("location")),
+            };
+            if (await ws.send("create", entry)) setCreated(entry);
+          }}>
+            <div className="field-grid">
+              <label>外箱名稱
+                <input autoFocus name="label" placeholder="BOX-001" maxLength={24} spellCheck={false} required />
+              </label>
+              {!event && <label>存放地點
+                <select name="location">
+                  {stockLocations.map((location) => <option key={location}>{location}</option>)}
+                </select>
+              </label>}
+            </div>
+            <div className="actions">
+              <button className="primary" disabled={ws.locked || !!created}>建立箱子</button>
+              <button type="button" disabled={ws.locked} onClick={() => setAdding(false)}>取消</button>
+            </div>
+          </form>
+        </section>
+      )}
+      <section className="panel">
+        <div className="bar">
+          <h2>選擇箱子</h2>
+          {!selecting && !adding && !importing && printable.length > 0 && (
+            <button onClick={() => setSelecting(true)}>批次列印 QR 標籤</button>
+          )}
+        </div>
+        {selecting && (
+          <div className="box-select-bar bar">
+            <strong role="status">已選 {selected.length} 箱</strong>
+            <div className="actions">
+              <button onClick={() => setChecked(new Set(allSelected ? [] : printable.map((box) => box.id)))}>
+                {allSelected ? "取消全選" : "全選已確認的箱子"}
+              </button>
+              <button className="primary" disabled={!selected.length} onClick={() => setPrinting(selected)}>
+                預覽列印
+              </button>
+              <button onClick={() => { setChecked(new Set()); setSelecting(false); }}>取消</button>
+            </div>
+          </div>
+        )}
+        {!boxes.length && <p className="muted">{event && data.plan ? "新增一個箱子即可開始掃碼裝箱。" : "目前還沒有箱子。"}</p>}
+        {(event ? [undefined] : stockLocations).map((location) => {
+          const stored = boxes.filter((box) => box.location === location);
+          if (!stored.length) return null;
+          return (
+            <section className="box-location" key={location ?? "event"}>
+              {location && <h3>{location}</h3>}
+              <ul className="box-list">
+                {stored.map((box) => (
+                  <li key={box.id}>
+                    {selecting ? (
+                      <label className="box-check">
+                        <input type="checkbox" aria-label={box.location ? box.label + " · " + box.location : box.label}
+                          disabled={!box.confirmed_at} checked={!!box.confirmed_at && checked.has(box.id)}
+                          onChange={(event) => {
+                            const isChecked = event.currentTarget.checked;
+                            setChecked((previous) => {
+                              const next = new Set(previous);
+                              if (isChecked) next.add(box.id);
+                              else next.delete(box.id);
+                              return next;
+                            });
+                          }} />
+                        <strong>{box.label}</strong>
+                        {!box.confirmed_at && <small>尚無箱內清單</small>}
+                      </label>
+                    ) : (
+                      <Link href={boxPath(box.id, eventId)}>
+                        <strong>{box.label}</strong>
+                        <span>{data.session ? status[box.progress] : box.confirmed_at ? "已確認" : "待盤點"}</span>
+                        <small>{box.confirmed_at ? "最後更新 " + taipei(box.confirmed_at) : "尚無箱內清單"}</small>
+                      </Link>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          );
+        })}
+      </section>
       {event && (
         <section className="panel" aria-label="本場備貨清單">
           <div className="bar">
             <h2>本場備貨清單</h2>
             {canWrite && !selecting && !adding && (
               <button onClick={() => setImporting(!importing)}>
-                {importing ? "關閉匯入" : ws.data.plan ? "重新匯入備貨清單" : "匯入備貨清單"}
+                {importing ? "關閉匯入" : data.plan ? "重新匯入備貨清單" : "匯入備貨清單"}
               </button>
             )}
           </div>
@@ -83,7 +175,7 @@ export default function BoxList({ actor, initial, writable }: {
                 items: items.map(({ id, name, color, size, barcode, expected, packingQuantities }) => ({
                   id, name, color, size, barcode, expected, quantities: packingQuantities,
                 })),
-                version: ws.data.plan?.version ?? 0,
+                version: data.plan?.version ?? 0,
               });
               if (saved) {
                 setImporting(false);
@@ -91,7 +183,7 @@ export default function BoxList({ actor, initial, writable }: {
               }
               return saved;
             }} />
-          ) : ws.data.plan ? (
+          ) : data.plan ? (
             <>
               {quantityColumns.length > 1 && (
                 <label className="packing-filter">
@@ -133,96 +225,6 @@ export default function BoxList({ actor, initial, writable }: {
           ) : <p className="muted">匯入商品 ID、品名和預計帶出件數，即可開始裝箱核對。</p>}
         </section>
       )}
-      {adding && (
-        <section className="panel">
-          <h2>新增箱子</h2>
-          <form onSubmit={async (submission) => {
-            submission.preventDefault();
-            const fields = new FormData(submission.currentTarget);
-            const entry = {
-              label: String(fields.get("label")).trim(),
-              location: event ? undefined : String(fields.get("location")),
-            };
-            if (await ws.send("create", entry)) setCreated(entry);
-          }}>
-            <div className="field-grid">
-              <label>外箱名稱
-                <input name="label" placeholder="BOX-001" maxLength={24} spellCheck={false} required />
-              </label>
-              {!event && <label>存放地點
-                <select name="location">
-                  {stockLocations.map((location) => <option key={location}>{location}</option>)}
-                </select>
-              </label>}
-            </div>
-            <div className="actions">
-              <button className="primary" disabled={ws.locked || !!created}>建立箱子</button>
-              <button type="button" disabled={ws.locked} onClick={() => setAdding(false)}>取消</button>
-            </div>
-          </form>
-        </section>
-      )}
-      <section className="panel">
-        <div className="bar">
-          <h2>選擇箱子</h2>
-          {!selecting && !adding && !importing && printable.length > 0 && (
-            <button onClick={() => setSelecting(true)}>批次列印 QR 標籤</button>
-          )}
-        </div>
-        {selecting && (
-          <div className="box-select-bar bar">
-            <strong role="status">已選 {selected.length} 箱</strong>
-            <div className="actions">
-              <button onClick={() => setChecked(new Set(allSelected ? [] : printable.map((box) => box.id)))}>
-                {allSelected ? "取消全選" : "全選已確認的箱子"}
-              </button>
-              <button className="primary" disabled={!selected.length} onClick={() => setPrinting(selected)}>
-                預覽列印
-              </button>
-              <button onClick={() => { setChecked(new Set()); setSelecting(false); }}>取消</button>
-            </div>
-          </div>
-        )}
-        {!boxes.length && <p className="muted">目前還沒有箱子。</p>}
-        {(event ? [undefined] : stockLocations).map((location) => {
-          const stored = boxes.filter((box) => box.location === location);
-          if (!stored.length) return null;
-          return (
-            <section className="box-location" key={location ?? "event"}>
-              {location && <h3>{location}</h3>}
-              <ul className="box-list">
-                {stored.map((box) => (
-                  <li key={box.id}>
-                    {selecting ? (
-                      <label className="box-check">
-                        <input type="checkbox" aria-label={box.location ? box.label + " · " + box.location : box.label}
-                          disabled={!box.confirmed_at} checked={!!box.confirmed_at && checked.has(box.id)}
-                          onChange={(event) => {
-                            const isChecked = event.currentTarget.checked;
-                            setChecked((previous) => {
-                              const next = new Set(previous);
-                              if (isChecked) next.add(box.id);
-                              else next.delete(box.id);
-                              return next;
-                            });
-                          }} />
-                        <strong>{box.label}</strong>
-                        {!box.confirmed_at && <small>尚無箱內清單</small>}
-                      </label>
-                    ) : (
-                      <Link href={boxPath(box.id, eventId)}>
-                        <strong>{box.label}</strong>
-                        <span>{ws.data.session ? status[box.progress] : box.confirmed_at ? "已確認" : "待盤點"}</span>
-                        <small>{box.confirmed_at ? "最後更新 " + taipei(box.confirmed_at) : "尚無箱內清單"}</small>
-                      </Link>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          );
-        })}
-      </section>
     </main>
   );
 }

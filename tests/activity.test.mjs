@@ -2,6 +2,77 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { database, command } from "./database.mjs";
+
+test("舊空盤點接上備貨，受委派的盤點員可改名、封存、刪除活動", async () => {
+  const db = await database(undefined, { through: "2026121210_packing_quantity_columns.sql" });
+  try {
+    const rpc = async (functionName, action, data = {}, key = crypto.randomUUID()) =>
+      (await db.query("select public." + functionName + "($1,$2,$3) v",
+        [key, action, JSON.stringify({ eventId: 1, ...data })])).rows[0].v;
+    const manage = (action, data, key) => rpc("activity_write", action, data, key);
+    const count = (action, data) => rpc("activity_count_write", action, data);
+    const pack = (action, data) => rpc("activity_packing_write", action, data);
+    const event = async () => (await db.query("select activity_snapshot(1) v")).rows[0].v;
+    await pack("import", {
+      version: 0,
+      quantityColumns: [
+        { name: "帶出", includeInPacking: true },
+        { name: "歸還", includeInPacking: false },
+      ],
+      items: [
+        { id: "COAT", name: "外套", barcode: "COAT-TAG", quantities: [2, 1] },
+        { id: "RETURN", name: "歸還品", quantities: [0, 1] },
+      ],
+    });
+    const { box } = await pack("create", { label: "原有外箱" });
+    const empty = (await count("count_start")).count;
+    assert.deepEqual((await event()).stock_count.rows, []);
+    await db.exec("reset role");
+    await db.exec(await readFile(new URL("../supabase/migrations/2026121211_event_workflow.sql", import.meta.url), "utf8"));
+    await db.exec("set role authenticated");
+    const other = (await manage("create",{name:"後匯入",date:"2026-12-12"})).activity;
+    await count("count_start",{eventId:other});
+    await pack("import",{eventId:other,version:0,items:[{id:"LATE",name:"後匯入商品",expected:1}]});
+    const later = (await db.query("select activity_snapshot($1) v",[other])).rows[0].v.stock_count;
+    assert.deepEqual(later.rows.map(({ sku, expected })=>[sku,expected]),[["LATE",1]]);
+    await db.exec("reset role; update public.members set role='operator'; set role authenticated");
+    const active = await event();
+    assert.equal(active.has_picking_plan, true);
+    assert.equal(active.stock_count.id, empty);
+    assert.deepEqual(active.stock_count.rows.map(({ sku, expected, actual })=>[sku,expected,actual]),[["COAT",2,null]]);
+    await count("count_scan", { count: empty, sku: "COAT", code: "COAT-TAG" });
+    assert.equal((await event()).stock_count.rows[0].actual, 1);
+    await assert.rejects(manage("update", { version: active.revision, name: "快閃活動", date: "" }), /FORBIDDEN/);
+    await db.exec("reset role; update public.members set can_manage_activities=true; set role authenticated");
+    await manage("update", { version: active.revision, name: "快閃活動", date: "" });
+    assert.equal((await event()).name,"快閃活動");
+    assert.equal((await event()).event_date,null);
+    await assert.rejects(manage("delete_event", { version: (await event()).revision, confirmed: true }), /COUNT_ACTIVE/);
+    await count("count_cancel", { count: empty, version: (await event()).stock_count.revision });
+    const next = (await count("count_start")).count;
+    assert.deepEqual((await event()).stock_count.rows.map(({ sku, expected })=>[sku,expected]),[["COAT",2]]);
+    await count("count_cancel", { count: next, version: (await event()).stock_count.revision });
+    await pack("begin", { box });
+    await assert.rejects(manage("archive", { version: (await event()).revision }), /BOX_DRAFT_OPEN/);
+    const { draft } = (await db.query("select activity_packing_snapshot(1,$1) v",[box])).rows[0].v;
+    await pack("discard", { box, count:draft.id, version:draft.revision });
+    await manage("archive", { version: (await event()).revision });
+    assert.ok((await event()).archived_at);
+    const key=crypto.randomUUID();
+    const remove={version:(await event()).revision, confirmed:true};
+    assert.deepEqual(await manage("delete_event",remove,key), await manage("delete_event",remove,key));
+    assert.equal(await event(),null);
+    assert.deepEqual((await db.query("select activity_list() v")).rows[0].v.map(({id})=>id),[other]);
+    assert.equal((await db.query("select activity_packing_snapshot(1,$1) v",[box])).rows[0].v,null);
+    await assert.rejects(pack("create",{label:"不應新增"}), /ARCHIVED/);
+    await assert.rejects(manage("create",{name:"未授權",date:"2026-12-12"}), /FORBIDDEN/);
+    await db.exec("reset role");
+    assert.equal((await db.query("select count(*)::int n from popup_pick_items where event_id=1")).rows[0].n,2);
+    assert.equal((await db.query("select count(*)::int n from popup_pack_boxes where event_id=1")).rows[0].n,1);
+  } finally {
+    await db.close();
+  }
+});
 test("同批貨分來源、取用、分次寄回、更正、封存，保持盤點快照", async () => {
   const db = await database();
   try {

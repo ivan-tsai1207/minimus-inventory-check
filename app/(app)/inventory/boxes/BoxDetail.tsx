@@ -23,7 +23,8 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
   const eventId = initial.event?.id;
   const router = useRouter();
   const ws = useWorkspace(eventId ? "packing" : "boxes", actor, initial, eventId ?? id, eventId ? id : undefined);
-  const { box, session, draft, confirmed } = ws.data;
+  const data = ws.data ?? initial;
+  const { box, session, draft, confirmed } = data;
   const back = eventId ? eventBoxesPath(eventId) : boxesPath;
   const [counting, setCounting] = useState(false);
   const [camera, setCamera] = useState(false);
@@ -39,15 +40,15 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
 
   const catalog = useMemo(() => {
     const result = new Map<string, string>();
-    for (const row of ws.data.catalog ?? inventory?.rows ?? []) {
+    for (const row of data.catalog ?? inventory?.rows ?? []) {
       result.set(row.product_id, row.id);
       for (const code of row.codes) result.set(code, row.id);
     }
     return result;
-  }, [inventory, ws.data.catalog]);
+  }, [inventory, data.catalog]);
   const readyToCount = !!session && writable && (eventId || inventory?.id === session);
-  const canManage = writable && !ws.data.event?.archived_at;
-  const targets = ws.data.targets ?? [];
+  const canManage = writable && !data.event?.archived_at;
+  const targets = data.targets ?? [];
   const active = counting && draft && readyToCount ? draft : null;
   const recent = active?.items.find((item) => item.id === last);
 
@@ -101,7 +102,7 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
     }
   }
 
-  if (!box) return <main className="work"><h1>找不到這個箱子</h1><Link href={back}>返回箱子清單</Link></main>;
+  if (!ws.data || !box) return <main className="work"><h1>找不到這個箱子</h1><Link href={eventId ? "/event" : back}>返回清單</Link></main>;
   return (
     <main className="work box-print-view">
       <Link className="work-link" href={back}>返回箱子清單</Link>

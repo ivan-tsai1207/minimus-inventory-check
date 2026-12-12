@@ -67,6 +67,8 @@ export type EventCount = {
   rows: EventCountRow[];
 };
 export type Activity = ActivitySummary & {
+  has_picking_plan?: boolean;
+  picking_count_items?: number;
   archived_by: string | null;
   archive_note: string;
   revision: number;

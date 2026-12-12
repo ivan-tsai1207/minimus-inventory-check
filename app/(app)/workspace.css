@@ -966,6 +966,10 @@
   text-align: right;
   font-size: .9rem;
 }
+.work .event-header-actions {
+  margin: 0;
+  justify-content: flex-end;
+}
 .work .packing-columns {
   display: grid;
   gap: .65rem;

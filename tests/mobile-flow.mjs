@@ -632,7 +632,8 @@ try {
     ["E2", "F2", "H2", "J2", "K2"].map((c) => ret[c].v),
     [19, 1, 18, 2, 0],
   );
-  await page.getByText("活動結案與封存", { exact: true }).click();
+  await page.getByRole("button", { name: "活動設定", exact: true }).click();
+  await page.getByRole("button", { name: "封存活動", exact: true }).click();
   await page
     .getByPlaceholder("處理結果或剩餘貨品位置")
     .fill("18 件在活動現場，已交接。");
@@ -877,6 +878,9 @@ try {
   const listPlan = page.getByRole("list", { name: "備貨品項" });
   const planCoat = listPlan.getByRole("listitem").filter({ hasText: "測試外套" });
   await planCoat.getByText("還差 2 件", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("heading", { name: "選擇箱子", exact: true }).evaluate((heading) =>
+    !!(heading.compareDocumentPosition(document.querySelector('[aria-label="本場備貨清單"]')) & Node.DOCUMENT_POSITION_FOLLOWING)
+  ), true);
   assert.equal(await listPlan.getByText("零件數商品", { exact: true }).count(), 0);
   await page.getByLabel("按數量欄篩選").selectOption("2");
   await planCoat.getByText("ポップアップ後返してほしいもの 5 件", { exact: true }).waitFor();
@@ -933,6 +937,33 @@ try {
   await page.getByRole("link", { name: "返回箱子清單", exact: true }).click();
   await planCoat.getByText("已裝箱 1 件", { exact: true }).waitFor();
   console.log("PASS box management: grouped entry, rename with stable QR, move without changing totals, and remove empty box.");
+  await page.getByRole("link", { name: "返回活動用貨", exact: true }).click();
+  await page.getByRole("button", { name: "活動設定", exact: true }).click();
+  await page.getByRole("button", { name: "變更活動名稱或日期", exact: true }).click();
+  await page.getByLabel("活動名稱", { exact: true }).fill("春季市集驗收");
+  await page.getByRole("button", { name: "儲存活動資料", exact: true }).click();
+  await page.getByRole("heading", { name: "春季市集驗收", exact: true }).waitFor();
+  await page.getByRole("button", { name: "活動設定", exact: true }).click();
+  await page.evaluate(installCamera);
+  await page.evaluate(() => { window.testCode39 = true; });
+  await eventCount.getByRole("button", { name: "開始活動盤點", exact: true }).click();
+  await eventCount.getByText(cameraReady, { exact: true }).waitFor();
+  await page.evaluate(() => { window.testTag = "5901234123457"; });
+  await recentEventCount.getByText("實盤 1 件", { exact: true }).waitFor();
+  await eventCount.getByRole("button", { name: "收起鏡頭", exact: true }).click();
+  await eventCount.getByRole("button", { name: "取消這次盤點", exact: true }).click();
+  await eventCount.getByRole("button", { name: "確認取消盤點", exact: true }).click();
+  await eventCount.getByRole("button", { name: "開始活動盤點", exact: true }).waitFor();
+  await page.getByRole("button", { name: "活動設定", exact: true }).click();
+  await page.getByRole("button", { name: "封存活動", exact: true }).click();
+  await page.getByLabel("已核對剩餘用貨，確認封存為唯讀紀錄").check();
+  await page.getByRole("button", { name: "確認封存活動", exact: true }).click();
+  await page.getByText("已封存", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "刪除活動", exact: true }).click();
+  await page.getByRole("button", { name: "確認刪除活動", exact: true }).click();
+  await page.waitForURL("**/event");
+  assert.equal(await page.getByRole("link", { name: /春季市集驗收/ }).count(), 0);
+  console.log("PASS activity workflow: picking-list scan, box-first layout, rename, archive and remove.");
   assert.deepEqual(jsErrors, []);
   console.log(
     "PASS popup flow: separate ledger, Japanese return, export, archive; 375/390/768 px layouts.",

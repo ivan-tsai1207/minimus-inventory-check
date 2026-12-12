@@ -254,37 +254,38 @@ export function ArchiveForm({
   event,
   send,
   locked,
+  onClose,
 }: {
   event: Activity;
   send: Send;
   locked: boolean;
+  onClose: () => void;
 }) {
   const [note, setNote] = useState(""),
     [checked, setChecked] = useState(false),
     [notes, setNotes] = useState<Record<string, string>>({});
   const pending = event.items.filter(needsResolution),
     japan = event.items.reduce((n, i) => n + i.japan, 0);
-  const explainDifference =
+  const explainDifference = event.items.length > 0 &&
     event.expected_japan !== null && japan !== event.expected_japan;
+  const needsLedger = event.expected_japan !== null && !event.items.length && !event.has_picking_plan;
   return (
-    <details className="panel">
-      <summary>活動結案與封存</summary>
       <form
         onSubmit={async (e) => {
           e.preventDefault();
-          await send("archive", {
+          if (await send("archive", {
             note,
             resolutions: notes,
             version: event.revision,
-          });
+          })) onClose();
         }}
       >
         <fieldset disabled={locked}>
-          <p>
+          {event.items.length > 0 ? <p>
             日本來貨已登記 {japan}
             {event.expected_japan !== null && "／" + event.expected_japan}
             件。請核對剩餘貨品的位置，並記下未結項目的處理結果。
-          </p>
+          </p> : <p>{needsLedger ? "請先匯入備貨清單或登記活動用貨。" : "封存後仍可查看這場活動的備貨與盤點紀錄。"}</p>}
           {pending.map((i) => (
             <label key={i.sku}>
               {i.name} · {i.sku}（現場 {i.site}，待還 {remaining(i) ?? "待確認"}
@@ -315,16 +316,12 @@ export function ArchiveForm({
             />
             已核對剩餘用貨，確認封存為唯讀紀錄
           </label>
-          <button
-            disabled={
-              !checked || (event.expected_japan !== null && !event.items.length)
-            }
-          >
-            確認封存活動
-          </button>
+          <div className="actions">
+            <button disabled={!checked || needsLedger}>確認封存活動</button>
+            <button type="button" onClick={onClose}>取消</button>
+          </div>
         </fieldset>
       </form>
-    </details>
   );
 }
 export function MoveHistory({

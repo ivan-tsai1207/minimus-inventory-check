@@ -49,6 +49,7 @@ const messages: Record<string, string> = {
   EMPTY_PICK_LIST: "所選數量欄沒有 1 件以上的品項。",
   PICK_UNKNOWN: "這個條碼未列在本次備貨清單上。",
   EVENT_EXISTS: "這一天已有同名活動，請調整活動名稱或日期。",
+  EVENT_REMOVED: "這場活動已刪除，請返回活動清單。",
   INSUFFICIENT: "所選來源與位置的件數不足。",
   RETURN_LIMIT: "請先確認預計歸還數，寄出數不能超過計畫。",
   REASON_REQUIRED: "請記錄更正或結案的原因。",
