@@ -54,7 +54,11 @@ try {
     acceptDownloads: true,
   });
   const page = await ctx.newPage(),
-    jsErrors = [];
+    jsErrors = [], browserDialogs = [];
+  page.on("dialog", async (dialog) => {
+    browserDialogs.push(dialog.message());
+    await dialog.dismiss();
+  });
   for (const [path, status] of [
     ["/api/session-rows?sessionId=fixture", 401],
     ["/api/sheet-products", 403],
@@ -671,6 +675,7 @@ try {
   await page.waitForTimeout(1500);
   assert.ok(await page.getByText("1 個品項 · 2 件", { exact: true }).isVisible());
   assert.equal(await page.getByRole("dialog").count(), 0);
+  assert.deepEqual(browserDialogs, []);
   await page.evaluate(() => { window.testTag = ""; });
   await page.getByText(cameraReady, { exact: true }).waitFor();
   await scanBoxTag("5901234123457", "測試外套", 3);
@@ -778,7 +783,8 @@ try {
   assert.equal(movedInto.confirmed.items[0].product_id, photoSku);
   assert.equal(movedInto.confirmed.items[0].qty, 1);
   const afterMove = (await (await ctx.request.get(app.base + "/api/workspace/inventory")).json()).data;
-  assert.deepEqual(afterMove.rows.map(({qty, box_qty}) => [qty, box_qty]), [[2, 2], [1, 1]]);
+  assert.deepEqual(afterMove.rows.map(({qty, box_qty}) => [qty, box_qty]),
+    tally.rows.map(({qty, box_qty}) => [qty, box_qty]));
   await page.goto(app.base + "/inventory/boxes/" + emptyBox);
   await page.getByRole("button", { name: "箱子設定", exact: true }).click();
   await settings.getByRole("button", { name: "刪除箱子", exact: true }).click();
