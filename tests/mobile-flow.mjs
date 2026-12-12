@@ -880,6 +880,10 @@ try {
     return box;
   }
   const names = Array.from({ length: 20 }, (_, index) => "BOX-" + String(index + 1).padStart(3, "0"));
+  names[8] = "BOX-009 台灣備品 POP-UP";
+  names[9] = "BOX-010 WWWWWWWWWWWWWWWW";
+  names[19] = "台灣冬季活動備品整理與日本歸還確認標籤外箱備品單";
+  const longNames = new Set([names[8], names[9], names[19]]);
   const extra = new Map();
   for (const name of names.slice(2)) extra.set(name, await createBoxFixture(name));
   const emptyBox = await createBoxFixture("BOX-NEW", false);
@@ -904,17 +908,37 @@ try {
       if (expected > 12) assert.equal(await sheets.last().locator("figure").count(), expected - 12);
       assert.equal(await printed.getByRole("button", { name: "列印", exact: true }).isVisible(), false);
       assert.equal(await sheets.first().evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length), 3);
+      const layout = await printed.locator("figure").evaluateAll((labels) => labels.map((label) => {
+        const frame = label.getBoundingClientRect();
+        const qr = label.querySelector("img").getBoundingClientRect();
+        const name = label.querySelector("figcaption strong");
+        const caption = name.parentElement.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(name);
+        const center = frame.left + frame.width / 2;
+        const lines = Array.from(range.getClientRects()).filter((line) => line.width > 0);
+        return {
+          name: name.textContent,
+          top: qr.top - frame.top,
+          bottom: frame.bottom - caption.bottom,
+          qrWidth: qr.width,
+          qrCenter: qr.left + qr.width / 2 - center,
+          captionWidth: caption.width,
+          lineCenters: lines.map((line) => line.left + line.width / 2 - center),
+        };
+      }));
+      for (const label of layout) {
+        assert.ok(Math.abs(label.top - label.bottom) <= 1, "QR code and box name are centered vertically");
+        assert.ok(Math.min(label.top, label.bottom) > 0, "the label contents fit inside the frame");
+        assert.ok(Math.abs(label.qrCenter) <= 1 && Math.abs(label.qrWidth - 34 * 96 / 25.4) <= 1,
+          "the centered QR retains its 34 mm print size");
+        assert.ok(label.captionWidth <= 38 * 96 / 25.4 + 1, "box name leaves room at both sides");
+        assert.ok(label.lineCenters.every((center) => Math.abs(center) <= 1), "each line is centered under the QR");
+        if (longNames.has(label.name)) assert.ok(label.lineCenters.length > 1, "the full long name wraps");
+      }
       for (const index of [0, expected - 1]) {
         const figure = printed.locator("figure").nth(index);
         const img = figure.locator("img");
-        const margins = await figure.evaluate((label) => {
-          const frame = label.getBoundingClientRect();
-          const qr = label.querySelector("img").getBoundingClientRect();
-          const caption = label.querySelector("figcaption").getBoundingClientRect();
-          return [qr.top - frame.top, frame.bottom - caption.bottom,
-            Math.min(qr.left, caption.left) - frame.left, frame.right - Math.max(qr.right, caption.right)];
-        });
-        assert.ok(Math.max(...margins) - Math.min(...margins) <= 2, "batch label has balanced margins");
         const raw = await img.getAttribute("src");
         const png = PNG.sync.read(Buffer.from(raw.split(",")[1], "base64"));
         const gray = Uint8ClampedArray.from({ length: png.width * png.height }, (_, i) => png.data[4 * i]);
@@ -924,7 +948,10 @@ try {
       }
       if (process.env.TEST_BOX_PRINT_DIR && process.env.TEST_ENGINE !== "webkit") {
         await mkdir(process.env.TEST_BOX_PRINT_DIR, { recursive: true });
-        await page.pdf({ path: join(process.env.TEST_BOX_PRINT_DIR, expected + "-boxes.pdf"), preferCSSPageSize: true });
+        await page.pdf({ path: join(process.env.TEST_BOX_PRINT_DIR, expected + "-boxes.pdf"), format: "A4", preferCSSPageSize: true });
+        if (expected >= 12) {
+          await page.pdf({ path: join(process.env.TEST_BOX_PRINT_DIR, expected + "-boxes-letter.pdf"), format: "Letter", preferCSSPageSize: true });
+        }
       }
     } finally {
       await page.emulateMedia({ media: null });
@@ -932,11 +959,15 @@ try {
     await printed.getByRole("button", { name: "關閉預覽" }).click();
   }
   await verifyBatch(10);
+  for (const name of names.slice(10, 12)) {
+    await page.getByRole("checkbox", { name: name + " · ZENLET", exact: true }).check();
+  }
+  await verifyBatch(12);
   await page.getByRole("button", { name: "全選已確認的箱子", exact: true }).click();
   await verifyBatch(20);
   await page.getByRole("button", { name: "取消全選", exact: true }).click();
   await page.getByText("已選 0 箱", { exact: true }).waitFor();
-  console.log("PASS batch labels: selective and all, 10/20 A4 pagination, label names and QR targets.");
+  console.log("PASS batch labels: selective and all, 10/12/20 pagination, centered long names and QR targets.");
 
   await page.goto(mixedUrl);
   await page.getByRole("button", { name: "箱子設定", exact: true }).click();

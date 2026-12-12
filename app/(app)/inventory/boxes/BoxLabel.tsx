@@ -43,7 +43,7 @@ export default function BoxLabel({ boxes, batch = false, eventId, onClose }: {
 
   return (
     <section className="panel box-print-label" aria-label="QR 標籤預覽">
-      {batch && <style>{"@page { size: A4 portrait; margin: 10mm; }"}</style>}
+      {batch && <style>{"@page { size: portrait; margin: 10mm; }"}</style>}
       <div className="box-label-actions bar">
         <div>
           <h2 ref={title} tabIndex={-1}>QR 標籤預覽</h2>

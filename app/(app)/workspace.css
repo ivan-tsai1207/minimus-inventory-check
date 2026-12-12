@@ -1180,8 +1180,10 @@
   height: auto;
 }
 .box-label figcaption {
+  max-inline-size: min(160px, 100%);
   font-size: 1.65rem;
   line-height: 1.2;
+  text-wrap: balance;
   overflow-wrap: anywhere;
 }
 .box-sheet-batch {
@@ -1232,9 +1234,17 @@
   .box-label img {
     width: 38mm;
   }
+  .box-label figcaption {
+    max-inline-size: 42mm;
+    font-size: 16pt;
+    line-height: 1.12;
+  }
   .box-sheet-batch,
   .box-sheet-batch + .box-sheet-batch {
+    /* Four rows fill the printable area on A4 or Letter, with room for page rounding. */
+    block-size: clamp(252mm, calc(100vh - 1mm), 276mm);
     grid-template-columns: repeat(3, 60mm);
+    grid-template-rows: repeat(4, minmax(0, 1fr));
     justify-content: center;
     gap: 4mm;
     max-width: none;
@@ -1245,13 +1255,15 @@
     break-before: page;
   }
   .box-sheet-batch .box-label {
-    min-height: 66mm;
+    min-height: 0;
+    padding: 2mm;
     border-radius: 0;
   }
   .box-sheet-batch .box-label img {
     width: 34mm;
   }
-.box-sheet-batch .box-label figcaption {
-    font-size: 14pt;
+  .box-sheet-batch .box-label figcaption {
+    max-inline-size: 38mm;
+    font-size: 13pt;
   }
 }
