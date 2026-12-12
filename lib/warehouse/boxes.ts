@@ -1,4 +1,5 @@
 import type { ProductIdentity, stockLocations } from "./model";
+import type { PackingQuantityColumn } from "./import";
 
 export const boxIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const boxesPath = "/inventory/boxes";
@@ -43,8 +44,8 @@ export type BoxSnapshot = {
   confirmed: BoxCount | null;
   targets?: WarehouseBox[] | null;
   event?: { id: number; name: string; archived_at: string | null };
-  plan?: { version: number; imported_at: string } | null;
-  checklist?: (BoxItem & { expected: number | null })[];
+  plan?: { version: number; imported_at: string; quantity_columns?: PackingQuantityColumn[] } | null;
+  checklist?: (BoxItem & { expected: number | null; quantities?: number[] })[];
   catalog?: { id: string; product_id: string; codes: string[] }[];
 };
 

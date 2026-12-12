@@ -4,10 +4,12 @@ import type { WorkBook } from "xlsx";
 import {
   csvGrid,
   defaultColumns,
+  defaultPackingSelections,
   fields,
   headerIndex,
+  isReturnColumn,
   labels,
-  packingQuantityLabel,
+  packingColumnName,
   preview,
   quantityPrompt,
   workbookGrid,
@@ -19,6 +21,8 @@ import type {
   Grid,
   ImportedProduct,
   Mode,
+  PackingQuantityColumn,
+  PackingSelection,
 } from "@/lib/warehouse/import";
 import { taipeiInput } from "@/lib/warehouse/model";
 
@@ -30,6 +34,7 @@ export type ImportBody = {
   asOf: string;
   items: ImportedProduct[];
   location: string;
+  quantityColumns: PackingQuantityColumn[];
 };
 function colName(col: number): string {
   return col < 26
@@ -52,6 +57,7 @@ export default function ImportList({
     [grid, setGrid] = useState<Grid>([]),
     [at, setAt] = useState(0),
     [cols, setCols] = useState<Columns>(defaultColumns([]));
+  const [packingSelections, setPackingSelections] = useState<PackingSelection[]>([]);
   const [title, setTitle] = useState("台灣倉庫盤點"),
     [asOf, setAsOf] = useState(() =>
       mode === "inventory" ? "" : taipeiInput(),
@@ -64,8 +70,8 @@ export default function ImportList({
     file = useRef<HTMLInputElement>(null);
   const [end, setEnd] = useState(0);
   const parsed = useMemo(
-    () => preview(grid.slice(0, end), at, cols, mode),
-    [grid, at, cols, mode, end],
+    () => preview(grid.slice(0, end), at, cols, mode, packingSelections),
+    [grid, at, cols, mode, end, packingSelections],
   );
   const header = grid[at] || [];
   const productFields: Field[] = ["id", "name", "color", "size", "barcode"];
@@ -75,7 +81,7 @@ export default function ImportList({
     (message) => message !== quantityPrompt,
   );
   function columnSelect(key: Field) {
-    const label = mode === "packing" && key === "expected" ? packingQuantityLabel : labels[key];
+    const label = labels[key];
     return (
       <label key={key}>
         {label}
@@ -106,7 +112,13 @@ export default function ImportList({
   }
   function chooseHeader(matrix: Grid, index: number) {
     setAt(index);
-    setCols(defaultColumns(matrix[index] || [], mode));
+    const header = matrix[index] || [];
+    const next = defaultColumns(header, mode);
+    setCols(next);
+    if (mode === "packing") {
+      const detected = defaultPackingSelections(header, next.expected);
+      setPackingSelections(detected.length ? detected : [{ index: -1, includeInPacking: true }]);
+    }
     setChecked(false);
   }
   function show(matrix: Grid) {
@@ -207,6 +219,7 @@ export default function ImportList({
         },
         items: parsed.items,
         location,
+        quantityColumns: parsed.quantityColumns,
       });
     } catch (e) {
       setError((e as Error).message);
@@ -267,7 +280,63 @@ export default function ImportList({
         )}
         {!!grid.length && (
           <>
-            <div className="field-grid">{quantityFields.map(columnSelect)}</div>
+            {mode === "packing" ? (
+              <div className="packing-columns">
+                <h3>要匯入的數量欄</h3>
+                <p className="muted">只匯入 1 件以上的數量。歸還欄可選「只供核對」。</p>
+                {packingSelections.map((selected, position) => (
+                  <div className="packing-column" key={position}>
+                    <label>
+                      數量欄 {position + 1}
+                      <select value={selected.index} onChange={(event) => {
+                        const index = Number(event.target.value);
+                        setPackingSelections((previous) => previous.map((column, i) =>
+                          i === position
+                            ? { index, includeInPacking: !isReturnColumn(header[index]?.text ?? "") }
+                            : column));
+                      }}>
+                        <option value={-1}>請選擇欄位</option>
+                        {header.map((cell, index) => (
+                          <option value={index} key={index} disabled={
+                            packingSelections.some((column, i) => i !== position && column.index === index) ||
+                            productFields.some((field) => cols[field] === index)
+                          }>
+                            {colName(index)} · {cell.text || "無欄名"}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      用途
+                      <select aria-label={"數量欄 " + (position + 1) + " 的用途"}
+                        value={selected.includeInPacking ? "pack" : "reference"}
+                        onChange={(event) => {
+                          const includeInPacking = event.target.value === "pack";
+                          setPackingSelections((previous) => previous.map((column, i) =>
+                            i === position ? { ...column, includeInPacking } : column));
+                        }}>
+                        <option value="pack">計入裝箱件數</option>
+                        <option value="reference">只供核對</option>
+                      </select>
+                    </label>
+                    {packingSelections.length > 1 && (
+                      <button type="button"
+                        aria-label={"移除數量欄 " + (position + 1)}
+                        onClick={() => setPackingSelections((previous) => previous.filter((_, i) => i !== position))}>
+                        移除
+                      </button>
+                    )}
+                  </div>
+                ))}
+                <button type="button"
+                  disabled={packingSelections.some(({ index }) => index < 0) ||
+                    !header.some((_, index) => !productFields.some((field) => cols[field] === index) &&
+                      !packingSelections.some((column) => column.index === index))}
+                  onClick={() => setPackingSelections((previous) => [...previous, { index: -1, includeInPacking: true }])}>
+                  新增數量欄
+                </button>
+              </div>
+            ) : <div className="field-grid">{quantityFields.map(columnSelect)}</div>}
             <details open={cols.id < 0 || cols.name < 0 || undefined}>
               <summary>調整商品欄位與匯入範圍</summary>
               <div className="field-grid">
@@ -343,7 +412,9 @@ export default function ImportList({
                       <br />
                       <small>
                         {p.id}　
-                        {mode === "packing" ? "預計帶出 " + (p.expected ?? "—") + " 件"
+                        {mode === "packing" ? p.packingQuantities?.flatMap((quantity, index) =>
+                          quantity > 0 ? [packingColumnName(header, packingSelections[index].index) + " " + quantity + " 件"] : [],
+                        ).join(" ／ ")
                           : mode === "inventory"
                           ? "參考 " + (p.expected ?? "未提供")
                           : "日本 " +

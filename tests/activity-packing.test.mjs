@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { command, database } from "./database.mjs";
 
@@ -57,6 +58,53 @@ test("活動備貨依場次匯入，按箱累加、重盤與更新清單，保�
     await db.exec("reset role; update popup_event set archived_at=clock_timestamp() where id=1; set role authenticated");
     assert.equal((await state(1, box)).session, null);
     await assert.rejects(write(1, "begin", { box }), /ARCHIVED/);
+  } finally {
+    await db.close();
+  }
+});
+
+test("備貨匯入保留各數量欄，零件數略過，歸還不增加裝箱目標", async () => {
+  const db = await database(undefined, { through: "2026121209_box_management.sql" });
+  try {
+    const write = async (action, data) => (await db.query("select activity_packing_write($1,$2,$3) v",
+      [crypto.randomUUID(), action, JSON.stringify({ eventId: 1, ...data })])).rows[0].v;
+    const state = async (box = null) =>
+      (await db.query("select activity_packing_snapshot(1,$1) v", [box])).rows[0].v;
+    await write("import", { version: 0, items: [{ id: "COAT", name: "外套", expected: 2 }] });
+    const { box } = await write("create", { label: "原有箱" });
+    await write("begin", { box });
+    const { draft } = await state(box);
+    await write("scan", { box, count: draft.id, row: "COAT", code: "COAT" });
+    await write("finish", { box, count: draft.id, version: draft.revision + 1 });
+    const old = await state();
+    await db.exec("reset role");
+    await db.exec(await readFile(new URL("../supabase/migrations/2026121210_packing_quantity_columns.sql", import.meta.url), "utf8"));
+    await db.exec("set role authenticated");
+    assert.deepEqual((await state()).checklist.map(({ quantities, ...row }) => row), old.checklist);
+
+    const quantityColumns = [
+      { name: "日本から持参", includeInPacking: true },
+      { name: "台湾から持参", includeInPacking: true },
+      { name: "ポップアップ後返してほしいもの", includeInPacking: false },
+    ];
+    const rows = [
+      { id: "COAT", name: "外套", quantities: [2, 1, 5], expected: 99 },
+      { id: "RETURN", name: "歸還品", quantities: [0, 0, 1] },
+      { id: "ZERO", name: "無需備貨", quantities: [0, 0, 0] },
+    ];
+    await write("import", { version: 1, quantityColumns, items: rows });
+    const current = await state();
+    assert.deepEqual(current.plan.quantity_columns, quantityColumns);
+    assert.deepEqual(current.checklist.map(({ id, quantities, expected, qty }) => [id, quantities, expected, qty]), [
+      ["COAT", [2, 1, 5], 3, 1],
+      ["RETURN", [0, 0, 1], null, 0],
+    ]);
+    assert.deepEqual((await state(box)).catalog.map(({ id }) => id), ["COAT"]);
+    await assert.rejects(write("import", { version: 2, quantityColumns, items: [rows[2]] }), /EMPTY_PICK_LIST/);
+    await assert.rejects(write("import", { version: 2, quantityColumns, items: [
+      { ...rows[1], quantities: [0, 0, -1] },
+    ] }), /INVALID_QTY/);
+    assert.deepEqual(await state(), current);
   } finally {
     await db.close();
   }

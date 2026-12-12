@@ -23,6 +23,7 @@ export default function BoxList({ actor, initial, writable }: {
   const router = useRouter();
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [quantityFilter, setQuantityFilter] = useState(-1);
   const [created, setCreated] = useState<{ label: string; location?: string } | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [checked, setChecked] = useState(new Set<string>());
@@ -33,6 +34,10 @@ export default function BoxList({ actor, initial, writable }: {
   const allSelected = printable.length > 0 && selected.length === printable.length;
   const event = ws.data.event;
   const canWrite = writable && !event?.archived_at;
+  const quantityColumns = ws.data.plan?.quantity_columns ?? [];
+  const effectiveFilter = quantityColumns[quantityFilter] ? quantityFilter : -1;
+  const checklist = (ws.data.checklist ?? []).filter((item) =>
+    effectiveFilter < 0 || (item.quantities?.[effectiveFilter] ?? 0) > 0);
 
   useEffect(() => {
     if (!created) return;
@@ -72,29 +77,59 @@ export default function BoxList({ actor, initial, writable }: {
             )}
           </div>
           {importing ? (
-            <ImportList mode="packing" locked={ws.locked} onStart={async ({ items }) => {
+            <ImportList mode="packing" locked={ws.locked} onStart={async ({ items, quantityColumns }) => {
               const saved = await ws.send("import", {
-                items: items.map(({ id, name, color, size, barcode, expected }) => ({ id, name, color, size, barcode, expected })),
+                quantityColumns,
+                items: items.map(({ id, name, color, size, barcode, expected, packingQuantities }) => ({
+                  id, name, color, size, barcode, expected, quantities: packingQuantities,
+                })),
                 version: ws.data.plan?.version ?? 0,
               });
-              if (saved) setImporting(false);
+              if (saved) {
+                setImporting(false);
+                setQuantityFilter(-1);
+              }
               return saved;
             }} />
           ) : ws.data.plan ? (
-            <ul className="box-items" aria-label="備貨品項">
-              {ws.data.checklist?.map((item) => (
-                <li key={item.id}>
-                  <ProductTitle row={item} />
-                  <div className="packing-tally">
-                    <span>{item.expected === null ? "清單外" : "預計帶出 " + item.expected + " 件"}</span>
-                    <strong>已裝箱 {item.qty} 件</strong>
-                    {item.expected !== null && item.qty !== item.expected && (
-                      <span>{item.qty < item.expected ? "還差 " : "多裝 "}{Math.abs(item.qty - item.expected)} 件</span>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
+            <>
+              {quantityColumns.length > 1 && (
+                <label className="packing-filter">
+                  按數量欄篩選
+                  <select value={effectiveFilter} onChange={(e) => setQuantityFilter(Number(e.target.value))}>
+                    <option value={-1}>全部品項</option>
+                    {quantityColumns.map((column, index) => <option value={index} key={index}>{column.name}</option>)}
+                  </select>
+                </label>
+              )}
+              {!checklist.length && <p className="muted">沒有符合的品項。</p>}
+              <ul className="box-items" aria-label="備貨品項">
+                {checklist.map((item) => {
+                  const quantities = item.quantities ?? [];
+                  return (
+                    <li key={item.id}>
+                      <ProductTitle row={item} />
+                      <div className="packing-tally">
+                        {item.expected === null ? (
+                          <span>{quantities.length ? "只供核對" : "清單外"}</span>
+                        ) : <span>預計帶出 {item.expected} 件</span>}
+                        {(item.expected !== null || item.qty > 0) && <strong>已裝箱 {item.qty} 件</strong>}
+                        {item.expected !== null && item.qty !== item.expected && (
+                          <span>{item.qty < item.expected ? "還差 " : "多裝 "}{Math.abs(item.qty - item.expected)} 件</span>
+                        )}
+                      </div>
+                      {quantityColumns.length > 0 && quantities.length > 0 && (
+                        <div className="packing-breakdown">
+                          {quantityColumns.map((column, index) => quantities[index] > 0 && (
+                            <span key={index}>{column.name} <strong>{quantities[index]} 件</strong></span>
+                          ))}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
           ) : <p className="muted">匯入商品 ID、品名和預計帶出件數，即可開始裝箱核對。</p>}
         </section>
       )}

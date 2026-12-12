@@ -27,9 +27,24 @@ export type ImportedProduct = {
   taiwan: number | null;
   planned: number | null;
   note: string;
+  packingQuantities?: number[];
 };
 export type Mode = "inventory" | "event" | "packing";
-export const packingQuantityLabel = "預計帶出件數";
+export type PackingSelection = { index: number; includeInPacking: boolean };
+export type PackingQuantityColumn = { name: string; includeInPacking: boolean };
+export const isReturnColumn = (label: string) =>
+  /返して|返却|返送|歸還|退回|^returns?(?:\s|$)/i.test(label);
+export const packingColumnName = (header: Cell[], index: number) =>
+  header[index]?.text.trim() || "第 " + (index + 1) + " 欄";
+export function defaultPackingSelections(header: Cell[], expected: number): PackingSelection[] {
+  const selections = header.flatMap(({ text }, index) => {
+    const includeInPacking = /^(?:日本|台湾|台灣)から持参$/.test(norm(text));
+    return includeInPacking || isReturnColumn(text) ? [{ index, includeInPacking }] : [];
+  });
+  if (expected >= 0 && !selections.some((column) => column.includeInPacking))
+    selections.unshift({ index: expected, includeInPacking: true });
+  return selections;
+}
 export const fields = (mode: Mode): Field[] => [
   "id",
   "name",
@@ -38,7 +53,7 @@ export const fields = (mode: Mode): Field[] => [
   "barcode",
   ...(mode === "event"
     ? (["japan", "taiwan", "planned"] as const)
-    : (["expected"] as const)),
+    : mode === "inventory" ? (["expected"] as const) : []),
 ];
 const known: Record<string, string[]> = {
   id: ["商品id", "商品コード", "品番", "sku", "productid", "商品代碼"],
@@ -104,10 +119,20 @@ export async function workbookGrid(book: WorkBook, tab: string): Promise<Grid> {
   );
 }
 export const quantityPrompt = "請逐欄選擇數量來源，或選「未提供」。";
-export function preview(grid: Grid, at: number, cols: Columns, mode: Mode) {
+export function preview(
+  grid: Grid,
+  at: number,
+  cols: Columns,
+  mode: Mode,
+  packingSelections = mode === "packing" ? defaultPackingSelections(grid[at] ?? [], cols.expected) : [],
+) {
   const errors: string[] = [],
     warnings: string[] = [],
     items: ImportedProduct[] = [];
+  const quantityColumns = packingSelections.map(({ index, includeInPacking }) => ({
+    name: packingColumnName(grid[at] ?? [], index),
+    includeInPacking,
+  }));
   const storeColumns = new Map<string, number>();
   // This sheet labels the stores one row above the stock quantity headers.
   if (mode === "inventory" && at > 0) {
@@ -129,14 +154,16 @@ export function preview(grid: Grid, at: number, cols: Columns, mode: Mode) {
     : {};
   if (!grid[at] || cols.id < 0 || cols.name < 0)
     errors.push("請選擇商品 ID 與商品名欄。");
-  if (mode === "packing" && cols.expected < 0)
-    errors.push("請選擇「" + packingQuantityLabel + "」欄。");
+  if (mode === "packing" && (!packingSelections.length ||
+    packingSelections.some(({ index }) => index < 0 || index >= (grid[at]?.length ?? 0))))
+    errors.push("請選擇要匯入的數量欄。");
   const selected = fields(mode)
-    .filter((k) => cols[k] >= 0 && k !== "barcode")
+    .filter((k) => cols[k] >= 0 && (k !== "barcode" || mode === "packing"))
     .map((k) => cols[k]);
+  selected.push(...packingSelections.map(({ index }) => index));
   if (new Set(selected).size !== selected.length)
     errors.push("同一欄不能同時表示兩種資料。");
-  if (errors.length) return { errors, warnings, items, locationMapping };
+  if (errors.length) return { errors, warnings, items, locationMapping, quantityColumns };
   if (fields(mode).some((k) => cols[k] === -2)) errors.push(quantityPrompt);
   let missingSpecs = 0;
   const ids = new Set<string>(),
@@ -158,6 +185,29 @@ export function preview(grid: Grid, at: number, cols: Columns, mode: Mode) {
         return;
       }
     }
+    let note = "";
+    function parseQuantity(raw: string, label: string, allowNote = false) {
+      if (!raw) return null;
+      const value = /^\d{1,3}(,\d{3})+$/.test(raw)
+        ? raw.replaceAll(",", "")
+        : raw;
+      if (/^\d+$/.test(value) && Number(value) <= 2147483647)
+        return Number(value);
+      if (allowNote && !/^[\s\d.,+−–-]+$/.test(raw)) {
+        note = raw;
+        warnings.push(
+          "第 " + n + " 列歸還註記「" + raw + "」將保留，件數待確認。",
+        );
+      } else errors.push("第 " + n + " 列的「" + label + "」需為非負整數。");
+      return null;
+    }
+    const packingQuantities = mode === "packing" ? packingSelections.map(({ index }, position) =>
+      parseQuantity(row[index]?.text.trim() || "", quantityColumns[position].name) ?? 0) : undefined;
+    if (packingQuantities && !packingQuantities.some((quantity) => quantity > 0)) return;
+    const packingTotal = packingQuantities?.reduce((sum, quantity, index) =>
+      sum + (quantityColumns[index].includeInPacking ? quantity : 0), 0);
+    if (packingTotal !== undefined && packingTotal > 2147483647)
+      errors.push("第 " + n + " 列的裝箱總件數過大。");
     if (!id || !name) {
       errors.push("第 " + n + " 列缺少商品 ID 或商品名。");
       return;
@@ -179,31 +229,13 @@ export function preview(grid: Grid, at: number, cols: Columns, mode: Mode) {
             labels[k] +
             " 精度或格式有疑慮，請從原始文字核對。",
         );
+      if (packingTotal === 0) continue;
       if (codes.has(tag) && codes.get(tag) !== id)
         errors.push("第 " + n + " 列條碼對應到多個品項：" + tag);
       codes.set(tag, id);
     }
-    let note = "";
-    function parseQuantity(raw: string, label: string, allowNote = false) {
-      if (!raw) return null;
-      const value = /^\d{1,3}(,\d{3})+$/.test(raw)
-        ? raw.replaceAll(",", "")
-        : raw;
-      if (/^\d+$/.test(value) && Number(value) <= 2147483647)
-        return Number(value);
-      if (allowNote && !/^[\s\d.,+−–-]+$/.test(raw)) {
-        note = raw;
-        warnings.push(
-          "第 " + n + " 列歸還註記「" + raw + "」將保留，件數待確認。",
-        );
-      } else errors.push("第 " + n + " 列的「" + label + "」需為非負整數。");
-      return null;
-    }
-    function qty(k: "expected" | "japan" | "taiwan" | "planned") {
-      const required = mode === "packing" && k === "expected";
-      if (required && !read(k)) errors.push("第 " + n + " 列缺少預計帶出件數。");
-      return parseQuantity(read(k), required ? packingQuantityLabel : labels[k], k === "planned");
-    }
+    const qty = (k: "expected" | "japan" | "taiwan" | "planned") =>
+      parseQuantity(read(k), labels[k], k === "planned");
     if (storeColumns.size) {
       locationQuantities[id] = Object.fromEntries(
         [...storeColumns].map(([store, index]) => [
@@ -219,14 +251,17 @@ export function preview(grid: Grid, at: number, cols: Columns, mode: Mode) {
       color: read("color"),
       size: read("size"),
       barcode,
-      expected: qty("expected"),
+      expected: packingQuantities ? packingTotal || null : qty("expected"),
       japan: qty("japan"),
       taiwan: qty("taiwan"),
       planned: qty("planned"),
       note,
+      ...(packingQuantities ? { packingQuantities } : {}),
     });
   });
-  if (!items.length || items.length > 5000)
+  if (!items.length && mode === "packing")
+    errors.push("所選數量欄沒有 1 件以上的品項。");
+  else if (!items.length || items.length > 5000)
     errors.push("清單需包含 1 至 5,000 個品項。");
   if (missingSpecs)
     warnings.push(
@@ -236,5 +271,5 @@ export function preview(grid: Grid, at: number, cols: Columns, mode: Mode) {
           ? "可在盤點時核對吊牌補填。"
           : "請確認來源欄位。"),
     );
-  return { items, errors, warnings, locationMapping };
+  return { items, errors, warnings, locationMapping, quantityColumns };
 }

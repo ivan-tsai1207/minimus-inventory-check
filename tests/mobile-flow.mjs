@@ -860,12 +860,29 @@ try {
   await page.locator('input[type="file"]').setInputFiles({
     name: "event-pick.csv",
     mimeType: "text/csv",
-    buffer: Buffer.from("商品ID,商品名,顏色,尺寸,預計帶出件數\n000012345678901234,測試外套,BK,M,2\n000012345678901235,測試襯衫,WH,L,1"),
+    buffer: Buffer.from([
+      "商品ID,商品名,顏色,尺寸,日本から持参,台湾から持参,ポップアップ後返してほしいもの,額外批次",
+      "000012345678901234,測試外套,BK,M,2,,5,0",
+      "000012345678901235,測試襯衫,WH,L,0,1,0,0",
+      "RETURN,歸還商品,BK,M,0,0,1,0",
+      "ZERO,零件數商品,BK,M,0,,0,0",
+    ].join("\n")),
   });
+  await page.getByRole("button", { name: "新增數量欄", exact: true }).click();
+  await page.getByLabel("數量欄 4", { exact: true }).selectOption("7");
+  await page.getByLabel("數量欄 4 的用途").selectOption("reference");
+  await page.getByRole("heading", { name: "預覽 · 3 個品項" }).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.getByRole("button", { name: "確認匯入備貨清單", exact: true }).click();
   const listPlan = page.getByRole("list", { name: "備貨品項" });
   const planCoat = listPlan.getByRole("listitem").filter({ hasText: "測試外套" });
   await planCoat.getByText("還差 2 件", { exact: true }).waitFor();
+  assert.equal(await listPlan.getByText("零件數商品", { exact: true }).count(), 0);
+  await page.getByLabel("按數量欄篩選").selectOption("2");
+  await planCoat.getByText("ポップアップ後返してほしいもの 5 件", { exact: true }).waitFor();
+  await listPlan.getByRole("listitem").filter({ hasText: "歸還商品" }).getByText("只供核對").waitFor();
+  assert.equal(await listPlan.getByText("測試襯衫", { exact: true }).count(), 0);
+  await page.getByLabel("按數量欄篩選").selectOption("-1");
   await page.getByRole("button", { name: "新增箱子", exact: true }).click();
   await page.getByLabel("外箱名稱").fill("活動箱-01");
   await page.getByRole("button", { name: "建立箱子", exact: true }).click();
