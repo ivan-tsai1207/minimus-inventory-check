@@ -53,8 +53,39 @@ try {
     defaultBrowserType: undefined,
     acceptDownloads: true,
   });
+  await ctx.addInitScript(() => {
+    window.scanTones = 0;
+    class TestAudioContext {
+      state = "suspended";
+      currentTime = 0;
+      destination = {};
+      resume() {
+        this.state = "running";
+        return Promise.resolve();
+      }
+      createGain() {
+        return {
+          gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+          connect() {},
+          disconnect() {},
+        };
+      }
+      createOscillator() {
+        return {
+          frequency: {},
+          connect(node) { return node; },
+          disconnect() {},
+          start() { window.scanTones++; },
+          stop() { this.onended?.(); },
+        };
+      }
+    }
+    Object.defineProperty(window, "AudioContext", { value: TestAudioContext, configurable: true });
+  });
   const page = await ctx.newPage(),
     jsErrors = [], browserDialogs = [];
+  const tones = () => page.evaluate(() => window.scanTones);
+  const waitForTones = (count) => page.waitForFunction((n) => window.scanTones === n, count);
   page.on("dialog", async (dialog) => {
     browserDialogs.push(dialog.message());
     await dialog.dismiss();
@@ -437,6 +468,7 @@ try {
   await eventCount.getByRole("button", { name: "開始活動盤點" }).click();
   await eventCount.getByText(cameraReady, { exact: true }).waitFor();
   const recentEventCount = eventCount.locator(".recent");
+  const eventToneStart = await tones();
   for (let qty = 1; qty <= 5; qty++) {
     await page.evaluate(() => { window.testTag = "5901234123457"; });
     await recentEventCount.getByText("實盤 " + qty + " 件", { exact: true }).waitFor();
@@ -445,6 +477,7 @@ try {
       await eventCount.getByText(cameraReady, { exact: true }).waitFor();
     }
   }
+  await waitForTones(eventToneStart + 5);
   if (process.env.TEST_SCREEN_DIR)
     await eventCount.locator(".camera").screenshot({ path: join(process.env.TEST_SCREEN_DIR, "event-count.png") });
   await page.evaluate(() => { window.testTag = ""; });
@@ -462,6 +495,7 @@ try {
   await page.route(eventWrites, dropEventAck);
   await page.evaluate(() => { window.testTag = "5901234123457"; });
   await eventCount.locator(".camera").getByRole("button", { name: "重新核對並繼續" }).waitFor();
+  assert.equal(await tones(), eventToneStart + 5);
   await page.unroute(eventWrites, dropEventAck);
   await page.reload();
   await eventCount.getByText(/已盤 1／2 個品項 · 實盤 6 件/).waitFor();
@@ -611,6 +645,7 @@ try {
   let startedFirstScan;
   const waitForScan = new Promise((resolve) => { startedFirstScan = resolve; });
   const boxWrites = "**/api/workspace/boxes?boxId=*";
+  const beforeFirstScan = await tones();
   const holdFirstScan = async (route) => {
     if (route.request().method() !== "POST" || route.request().postDataJSON()?.action !== "scan")
       return route.continue();
@@ -622,6 +657,7 @@ try {
   await page.evaluate(() => { window.testTagOutsideView = false; });
   try {
     await Promise.race([waitForScan, page.waitForTimeout(6000).then(() => { throw Error("No warehouse scan request"); })]);
+    assert.equal(await tones(), beforeFirstScan);
     await page.getByRole("link", { name: "返回箱子清單", exact: true }).click();
     await page.getByRole("link", { name: "儲存後返回清單…", exact: true }).waitFor();
   } finally {
@@ -656,6 +692,7 @@ try {
   await page.getByText("箱內沒有符合的商品。", { exact: true }).waitFor();
   await searchBox.fill("");
   assert.equal(await boxItems.count(), 2);
+  const beforeSearchTone = await tones();
   await page.getByRole("button", { name: "掃碼搜尋", exact: true }).click();
   const boxLookup = page.getByRole("region", { name: "條碼搜尋", exact: true });
   await boxLookup.getByText("對準商品條碼，搜尋結果會顯示在下方。").waitFor();
@@ -664,6 +701,7 @@ try {
   assert.equal(await searchBox.inputValue(), photoSku);
   assert.equal(await boxItems.count(), 1);
   assert.equal(await boxItems.first().getByText("1 件", { exact: true }).count(), 1);
+  assert.equal(await tones(), beforeSearchTone);
   await page.evaluate(() => { window.testTag = ""; });
   await searchBox.fill("");
   const mixedUrl = page.url();
@@ -697,7 +735,15 @@ try {
   await page.getByRole("link", { name: "返回箱子清單" }).click();
 
   await addBox("BOX-002");
+  const beforeUnknownTone = await tones();
+  await page.evaluate(() => { window.testTag = "1234567890128"; });
+  await page.getByText(/本輪清單找不到條碼 1234567890128/).waitFor();
+  assert.equal(await tones(), beforeUnknownTone);
+  await page.evaluate(() => { window.testTag = ""; });
+  await page.getByRole("button", { name: "繼續掃碼", exact: true }).click();
+  await page.getByText(cameraReady, { exact: true }).waitFor();
   await scanBoxTag("5901234123457", "測試外套", 1);
+  await waitForTones(beforeUnknownTone + 1);
   await scanBoxTag("5901234123457", "測試外套", 2);
   await page.getByRole("button", { name: /減 1 件 · 測試外套/ }).click();
   await page.getByText("1 個品項 · 1 件", { exact: true }).waitFor();
@@ -708,10 +754,13 @@ try {
   await page.getByText("1 個品項 · 1 件", { exact: true }).waitFor();
   await page.getByText(cameraReady, { exact: true }).waitFor();
   const removeTag = page.getByText("移開吊牌，再掃下一件。", { exact: true });
+  const beforeHoldingTag = await tones();
   await page.evaluate(() => { window.testTag = "5901234123457"; });
   await page.locator(".recent").getByText("本箱已儲存 2 件", { exact: true }).waitFor();
+  await waitForTones(beforeHoldingTag + 1);
   await page.waitForTimeout(1500);
   assert.ok(await page.locator(".recent").getByText("本箱已儲存 2 件", { exact: true }).isVisible());
+  assert.equal(await tones(), beforeHoldingTag + 1);
   await page.getByRole("button", { name: "收起鏡頭" }).click();
   await page.getByRole("button", { name: "掃吊牌", exact: true }).click();
   await removeTag.waitFor();

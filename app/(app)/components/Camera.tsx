@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { presentationGate } from "@/lib/warehouse/scanner";
+import { playScanSound, prepareScanSound } from "@/lib/warehouse/scanSound";
 
 const readyHint = "將一張吊牌的條碼橫放在畫面中央，掃到後移開。";
 const readingAngles = [0, 8, -8];
@@ -72,7 +73,7 @@ export default function Camera({
   waitForClearOnOpen = false,
   searchOnly = false,
 }: {
-  onCode: (code: string) => void;
+  onCode: (code: string) => void | boolean | Promise<void | boolean>;
   paused: boolean;
   children?: React.ReactNode;
   onClose: () => void;
@@ -181,7 +182,11 @@ export default function Camera({
             }
             // Try just one angle per frame and stay on the one that reads this tag.
             if (!code) angleIndex = (angleIndex + 1) % readingAngles.length;
-            if (accept(code, performance.now()) && code) onRead.current(code);
+            if (accept(code, performance.now()) && code) {
+              void Promise.resolve(onRead.current(code)).then((saved) => {
+                if (saved === true && !ended && !searchOnly) playScanSound();
+              }, () => {});
+            }
           }
           timer = setTimeout(frame, 110);
         }
@@ -211,7 +216,7 @@ export default function Camera({
       stream?.getTracks().forEach((t) => t.stop());
       player.srcObject = null;
     };
-  }, [enabled, accept]);
+  }, [enabled, accept, searchOnly]);
   return (
     <section ref={section} className="panel camera" aria-label={searchOnly ? "條碼搜尋" : "手機掃碼"}>
       <div className="bar">
@@ -239,6 +244,7 @@ export default function Camera({
       {!enabled && (
         <button
           onClick={() => {
+            if (!searchOnly) prepareScanSound();
             setHint("正在開啟後鏡頭…");
             setEnabled(true);
           }}

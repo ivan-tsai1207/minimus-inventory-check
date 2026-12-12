@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { boxesPath, boxTotal, eventBoxesPath, type BoxSnapshot } from "@/lib/warehouse/boxes";
 import { matches, taipei, type Count, type ProductIdentity } from "@/lib/warehouse/model";
 import { useWorkspace } from "@/lib/warehouse/useWorkspace";
+import { prepareScanSound } from "@/lib/warehouse/scanSound";
 import Camera from "../../components/Camera";
 import { ProductTitle } from "../../components/CountRows";
 import { ProductPhotoDialog } from "../../components/ProductPhoto";
@@ -91,6 +92,7 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
   }, [back, returning, router, ws.error, ws.locked]);
 
   async function start() {
+    prepareScanSound();
     setNotice("");
     if (draft || await ws.send(canResume ? "resume" : "begin", {
       session,
@@ -129,7 +131,7 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
     }
     setLast(row.id);
     setPickupNotice("");
-    void modify("scan", { row: row.id, code });
+    return modify("scan", { row: row.id, code });
   }
 
   async function pickup({ label, ...destination }: PickupSelection) {
@@ -197,7 +199,10 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
             </div>
           ) : (
             <div className="actions">
-              {!camera && <button disabled={ws.locked || searching || adding} onClick={() => setCamera(true)}>掃吊牌</button>}
+              {!camera && <button disabled={ws.locked || searching || adding} onClick={() => {
+                prepareScanSound();
+                setCamera(true);
+              }}>掃吊牌</button>}
               <button className="primary" disabled={ws.locked || !!unknown || searching || adding} onClick={() => {
                 setCamera(false);
                 setConfirmation("finish");

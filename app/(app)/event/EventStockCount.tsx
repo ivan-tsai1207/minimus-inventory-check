@@ -6,6 +6,7 @@ import type { ComponentProps } from "react";
 import type { EventCount, EventCountRow } from "@/lib/warehouse/activity";
 import { signed, taipei } from "@/lib/warehouse/model";
 import type { Send } from "@/lib/warehouse/useWorkspace";
+import { prepareScanSound } from "@/lib/warehouse/scanSound";
 import Camera from "../components/Camera";
 import SaveState from "../components/SaveState";
 import RestoreUncounted from "../components/RestoreUncounted";
@@ -51,6 +52,7 @@ export default function EventStockCount({
   }, [lookupOpen]);
 
   async function start() {
+    prepareScanSound();
     setNotice("");
     if (await send("count_start", {})) {
       setRecentSku("");
@@ -67,6 +69,7 @@ export default function EventStockCount({
     if (row) {
       if (await send("count_scan", { count: count.id, sku: row.sku, code })) {
         setRecentSku(row.sku);
+        return true;
       }
     } else {
       setOutside(code);
@@ -113,7 +116,12 @@ export default function EventStockCount({
               {count ? "開始新一輪盤點" : "開始活動盤點"}
             </button>
           ) : (
-            <button className="primary" onClick={() => { setClosing(null); setEditing(null); setCamera(true); }} disabled={locked || lookupOpen}>
+            <button className="primary" onClick={() => {
+              prepareScanSound();
+              setClosing(null);
+              setEditing(null);
+              setCamera(true);
+            }} disabled={locked || lookupOpen}>
               繼續掃碼
             </button>
           ))}
