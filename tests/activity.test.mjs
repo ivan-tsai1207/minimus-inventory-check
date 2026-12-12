@@ -245,3 +245,71 @@ test("單場資料升級後保留明細和舊收據，同款用貨、結餘與�
     await db.close();
   }
 });
+
+test("活動盤點掃碼累加、隔離場次、明確確認零件並保留原出入庫台帳", async () => {
+  const db = await database();
+  const asOf = "2025-02-10T10:00:00+08:00";
+  const move = (action, data) => command(db, "event", action, data);
+  const snapshot = async (eventId = 1) =>
+    (await db.query("select activity_snapshot($1::integer) v", [eventId])).rows[0].v;
+  const count = async (action, data, key = crypto.randomUUID()) =>
+    (await db.query("select activity_count_write($1,$2,$3::jsonb) v",
+      [key, action, JSON.stringify({ eventId: 1, ...data })])).rows[0].v;
+  try {
+    const { activity: other } = await move("create", { name: "另一場", date: "2025-02-10" });
+    await command(db, "inventory", "start", {
+      title: "台灣盤點", source: "測試", sheet: "倉庫", asOf, mapping: {},
+      items: [{ id: "003", name: "商品主檔帽", color: "BLACK", size: "F", barcode: "TAG3", expected: 4 }],
+    });
+    await move("import", {
+      asOf, location: "site",
+      items: [
+        { id: "001", name: "外套", size: "M", barcode: "TAG1", japan: 2, planned: 1 },
+        { id: "002", name: "褲子", taiwan: 1, planned: 0 },
+      ],
+    });
+    await move("move", { sku: "001", kind: "return", source: "jp", location: "site", qty: 1, at: asOf });
+    const baseline = await snapshot();
+    const otherBefore = await snapshot(other);
+    const warehouse = async () => (await db.query("select warehouse_snapshot() v")).rows[0].v;
+    const initialStock = await warehouse();
+    const key = crypto.randomUUID();
+    const { count: id } = await count("count_start", {}, key);
+    assert.equal((await count("count_start", {}, key)).count, id);
+    await assert.rejects(count("count_start", {}), /COUNT_ACTIVE/);
+    await assert.rejects(count("count_scan", { eventId: other, count: id, code: "TAG1" }), /COUNT_CLOSED/);
+    await assert.rejects(count("count_scan", { count: id, code: "TAG3" }), /COUNT_UNKNOWN/);
+    await assert.rejects(count("count_scan", { count: id, code: "不存在", outside: true }), /COUNT_UNKNOWN/);
+    let rows = (await snapshot()).stock_count.rows;
+    assert.deepEqual(rows.map((r) => [r.sku, r.expected, r.actual]), [["001",1,null],["002",1,null]]);
+    const scanKey = crypto.randomUUID();
+    await count("count_scan", { count: id, code: "TAG1", sku: "001" }, scanKey);
+    await count("count_scan", { count: id, code: "TAG1", sku: "001" }, scanKey);
+    await count("count_scan", { count: id, code: "001", sku: "001" });
+    await count("count_scan", { count: id, code: "TAG3", outside: true });
+    rows = (await snapshot()).stock_count.rows;
+    assert.deepEqual(rows.map((r) => [r.sku, r.expected, r.actual]), [["001",1,2],["002",1,null],["003",null,1]]);
+    await assert.rejects(count("count_set", { count: id, sku: "001", qty: 1, version: 0 }), /STALE/);
+    await count("count_set", { count: id, sku: "001", qty: 1, version: rows[0].version });
+    await assert.rejects(move("archive", { version: baseline.revision, note: "數量已核對", resolutions: { "001": "已核對", "002": "已核對" } }), /COUNT_ACTIVE/);
+    const rev = (await snapshot()).stock_count.revision;
+    await assert.rejects(count("count_finish", { count: id, version: rev }), /INCOMPLETE/);
+    await count("count_finish", { count: id, version: rev, confirmZero: true });
+    const { stock_count: finished, ...kept } = await snapshot();
+    assert.deepEqual(kept, baseline);
+    assert.deepEqual(await snapshot(other), otherBefore);
+    assert.deepEqual(await warehouse(), initialStock);
+    assert.equal(finished.status, "completed");
+    assert.deepEqual(finished.rows.map((r) => r.actual), [1,0,1]);
+    await assert.rejects(count("count_scan", { count: id, code: "TAG1" }), /COUNT_CLOSED/);
+    const next = await count("count_start", {});
+    assert.notEqual(next.count, id);
+    await count("count_cancel", { count: next.count, version: 0 });
+    assert.deepEqual((await snapshot()).stock_count, finished);
+    await db.exec("reset role; update members set role='viewer'; set role authenticated");
+    await assert.rejects(count("count_start", {}), /FORBIDDEN/);
+    await assert.rejects(db.exec("update popup_count_items set actual=88"), /permission denied/);
+  } finally {
+    await db.close();
+  }
+});

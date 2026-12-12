@@ -517,7 +517,7 @@ try {
   await ongoing.getByRole("link", { name: /本次活動/ }).click();
   await page.getByRole("heading", { name: "本次活動", exact: true }).waitFor();
   const list =
-    "商品ID,商品名,カラー,サイズ,日本持参,台灣補取,帰還\n000012345678901234,測試外套,BK,M,19,1,2";
+    "商品ID,商品名,カラー,サイズ,日本持参,台灣補取,帰還,バーコード\n000012345678901234,測試外套,BK,M,19,1,2,5901234123457\n000012345678901235,測試襯衫,WH,L,0,0,0,4006381333931";
   await page.locator('input[type="file"]').setInputFiles({
     name: "popup.csv",
     mimeType: "text/csv",
@@ -529,7 +529,33 @@ try {
   await page.getByLabel("這批日本來貨目前的位置").selectOption("site");
   await page.getByLabel("我已核對來貨位置、實際取用數及歸還欄位。").check();
   await page.getByRole("button", { name: "建立活動明細" }).click();
-  await page.getByRole("button", { name: "查看品項" }).click();
+  await page.getByRole("button", { name: "查看品項" }).first().waitFor();
+  await page.evaluate(installCamera);
+  await page.evaluate(() => { window.testCode39 = true; });
+  const eventCount = page.getByRole("region", { name: "活動掃碼盤點" });
+  const cameraReady = "將一張吊牌的條碼橫放在畫面中央，掃到後移開。";
+  await eventCount.getByRole("button", { name: "開始活動盤點" }).click();
+  await eventCount.getByText(cameraReady, { exact: true }).waitFor();
+  const recentEventCount = eventCount.locator(".recent");
+  for (let qty = 1; qty <= 5; qty++) {
+    await page.evaluate(() => { window.testTag = "5901234123457"; });
+    await recentEventCount.getByText("實盤 " + qty + " 件", { exact: true }).waitFor();
+    if (qty < 5) {
+      await page.evaluate(() => { window.testTag = ""; });
+      await eventCount.getByText(cameraReady, { exact: true }).waitFor();
+    }
+  }
+  if (process.env.TEST_SCREEN_DIR)
+    await eventCount.locator(".camera").screenshot({ path: join(process.env.TEST_SCREEN_DIR, "event-count.png") });
+  await page.reload();
+  await eventCount.getByText(/已盤 1／2 個品項 · 實盤 5 件/).waitFor();
+  await eventCount.getByRole("button", { name: "完成活動盤點" }).click();
+  const confirm = eventCount.getByRole("button", { name: "確認完成盤點" });
+  assert.equal(await confirm.isEnabled(), false);
+  await eventCount.getByLabel(/已檢查未盤到的 1 個品項/).check();
+  await confirm.click();
+  await eventCount.getByText(/上次完成.*已盤 2／2 個品項 · 實盤 5 件/).waitFor();
+  await page.locator(".event-items li").filter({ hasText: "測試外套" }).getByRole("button", { name: "查看品項" }).click();
   await page.getByLabel("作業", { exact: true }).selectOption("return");
   await page.getByLabel("貨品來源").selectOption("jp");
   await page.getByLabel("本次件數").fill("2");
@@ -541,9 +567,11 @@ try {
     });
   const exportEvent = page.waitForEvent("download");
   await page.getByRole("button", { name: "匯出活動及歸還 Excel" }).click();
-  const ret = xlsx.read(await readFile(await (await exportEvent).path()), {
+  const eventSheets = xlsx.read(await readFile(await (await exportEvent).path()), {
     type: "buffer",
-  }).Sheets["用貨及歸還"];
+  }).Sheets;
+  const ret = eventSheets["用貨及歸還"];
+  assert.deepEqual(["E5", "F5", "G5", "F6"].map((c) => eventSheets["活動盤點"][c].v), [20, 5, -15, 0]);
   assert.deepEqual(
     ["E2", "F2", "H2", "J2", "K2"].map((c) => ret[c].v),
     [19, 1, 18, 2, 0],

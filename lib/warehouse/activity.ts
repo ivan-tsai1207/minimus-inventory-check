@@ -47,6 +47,24 @@ export type ActivitySummary = {
   expected_japan: number | null;
   archived_at: string | null;
 };
+export type EventCountRow = {
+  sku: string;
+  name: string;
+  color: string;
+  size: string;
+  codes: string[];
+  expected: number | null;
+  actual: number | null;
+  version: number;
+};
+export type EventCount = {
+  id: string;
+  status: "active" | "completed";
+  started_at: string;
+  closed_at: string | null;
+  revision: number;
+  rows: EventCountRow[];
+};
 export type Activity = ActivitySummary & {
   archived_by: string | null;
   archive_note: string;
@@ -55,6 +73,7 @@ export type Activity = ActivitySummary & {
   items: EventItem[];
   movements: Movement[];
   plans: PlanEdit[];
+  stock_count?: EventCount;
 };
 export const remaining = (p: EventItem) =>
   p.planned === null ? null : Math.max(0, p.planned - p.returned);
@@ -185,5 +204,18 @@ export function activityTables(a: Activity): Table[] {
         ]),
       ],
     },
+    ...(a.stock_count ? [{
+      name: "活動盤點",
+      rows: [
+        ["狀態", a.stock_count.status === "active" ? "盤點中" : "已完成"],
+        ["開始時間（台灣）", taipei(a.stock_count.started_at)],
+        ["完成時間（台灣）", taipei(a.stock_count.closed_at)],
+        ["商品 ID", "商品名", "顏色", "尺寸", "帳面件數", "實盤件數", "差異"],
+        ...a.stock_count.rows.map((r) => [
+          r.sku, r.name, r.color, r.size, r.expected, r.actual,
+          r.expected === null || r.actual === null ? null : r.actual - r.expected,
+        ]),
+      ],
+    }] : []),
   ];
 }

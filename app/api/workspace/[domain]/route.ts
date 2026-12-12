@@ -31,6 +31,10 @@ const messages: Record<string, string> = {
   ROW_MISSING: "找不到這個品項，請重新核對。",
   INCOMPLETE: "仍有未盤點或待確認品項。",
   ARCHIVED: "活動已封存。",
+  COUNT_ACTIVE: "這場活動已有進行中的盤點，請先完成或取消。",
+  COUNT_CLOSED: "這次活動盤點已結束，請重新核對。",
+  COUNT_EMPTY: "請至少掃描一件活動商品，或取消這次盤點。",
+  COUNT_UNKNOWN: "找不到這個條碼。請核對吊牌，或先手動新增活動品項再掃。",
   EVENT_EXISTS: "這一天已有同名活動，請調整活動名稱或日期。",
   INSUFFICIENT: "所選來源與位置的件數不足。",
   RETURN_LIMIT: "請先確認預計歸還數，寄出數不能超過計畫。",
@@ -175,8 +179,11 @@ export async function POST(req: Request, ctx: Context) {
       (body.action !== "create" || "eventId" in body.data))
   )
     return reply({ error: "操作與所選活動不符。" }, 400);
+  const command = domain === "inventory" ? "warehouse_write"
+    : domain === "event" && body.action.startsWith("count_") ? "activity_count_write"
+    : "activity_write";
   const { data, error } = await auth.supabase.rpc(
-    domain === "inventory" ? "warehouse_write" : "activity_write",
+    command,
     { p_request: body.key, p_action: body.action, p_data: body.data },
   );
   if (!error)
