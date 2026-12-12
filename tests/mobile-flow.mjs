@@ -55,6 +55,7 @@ try {
   });
   await ctx.addInitScript(() => {
     window.scanTones = 0;
+    window.scanTonePeak = 0;
     class TestAudioContext {
       state = "suspended";
       currentTime = 0;
@@ -65,7 +66,12 @@ try {
       }
       createGain() {
         return {
-          gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+          gain: {
+            setValueAtTime() {},
+            exponentialRampToValueAtTime(gain) {
+              window.scanTonePeak = Math.max(window.scanTonePeak, gain);
+            },
+          },
           connect() {},
           disconnect() {},
         };
@@ -485,6 +491,7 @@ try {
     }
   }
   await waitForTones(eventToneStart + 5);
+  assert.equal(await page.evaluate(() => window.scanTonePeak), 0.36);
   if (process.env.TEST_SCREEN_DIR)
     await eventCount.locator(".camera").screenshot({ path: join(process.env.TEST_SCREEN_DIR, "event-count.png") });
   await page.evaluate(() => { window.testTag = ""; });
@@ -755,6 +762,7 @@ try {
   await page.getByText(cameraReady, { exact: true }).waitFor();
   await scanBoxTag("5901234123457", "測試外套", 1);
   await waitForTones(beforeUnknownTone + 1);
+  assert.equal(await page.evaluate(() => window.scanTonePeak), 0.36);
   await scanBoxTag("5901234123457", "測試外套", 2);
   await page.getByRole("button", { name: /減 1 件 · 測試外套/ }).click();
   await page.getByText("1 個品項 · 1 件", { exact: true }).waitFor();

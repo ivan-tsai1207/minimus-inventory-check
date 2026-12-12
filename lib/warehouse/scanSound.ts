@@ -27,7 +27,7 @@ export function playScanSound() {
     tone.type = "sine";
     tone.frequency.value = 1050;
     volume.gain.setValueAtTime(0.001, start);
-    volume.gain.exponentialRampToValueAtTime(0.3, start + 0.006);
+    volume.gain.exponentialRampToValueAtTime(0.36, start + 0.006);
     volume.gain.exponentialRampToValueAtTime(0.001, start + 0.09);
     tone.connect(volume).connect(audio.destination);
     tone.onended = () => {
