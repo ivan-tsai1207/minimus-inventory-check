@@ -1,5 +1,7 @@
 "use client";
+import Link from "next/link";
 import { useMemo, useState } from "react";
+import { boxPath } from "@/lib/warehouse/boxes";
 import {
   countLabel,
   countState,
@@ -9,7 +11,7 @@ import {
   referenceLocations,
   signed,
 } from "@/lib/warehouse/model";
-import type { Count, CountRow, ProductIdentity } from "@/lib/warehouse/model";
+import type { Count, CountRow, ProductBoxLocation, ProductIdentity } from "@/lib/warehouse/model";
 import { countTables, saveWorkbook } from "@/lib/warehouse/export";
 import RowLog from "./RowLog";
 import { ProductPhotoButton } from "./ProductPhoto";
@@ -81,6 +83,24 @@ export function ProductTitle<T extends ProductIdentity>({
         onOpen={() => onPhotoOpen(row)}
       />
       <div>{label}</div>
+    </div>
+  );
+}
+function ProductBoxes({ locations }: { locations: ProductBoxLocation[] }) {
+  return (
+    <div className="stock-boxes">
+      <small>所在箱</small>
+      <ul aria-label="所在箱">
+        {locations.map((box) => (
+          <li key={box.id}>
+            <Link href={boxPath(box.id)} prefetch={false}>
+              {box.label}
+              {locations.some((other) => other.id !== box.id && other.label === box.label) && "（" + box.location + "）"}
+              {" · "}{box.qty} 件{box.draft && "（盤點中）"}
+            </Link>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -182,6 +202,7 @@ export function CountRows({
                 <dd>{signed(difference(r))}</dd>
               </div>
             </dl>
+            {!!r.box_locations?.length && <ProductBoxes locations={r.box_locations} />}
             {locations.names.length > 0 && (
               <small className="location-stock">
                 各地參考 ·{" "}

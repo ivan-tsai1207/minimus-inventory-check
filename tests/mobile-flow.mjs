@@ -556,6 +556,7 @@ try {
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(app.base + "/inventory");
+  await page.getByRole("heading", { name: "台灣庫存盤點", exact: true }).waitFor();
   const scanActions = page.locator(".summary-actions");
   await scanActions.getByRole("link", { name: "按箱盤點", exact: true }).waitFor();
   if (process.env.TEST_SCREEN_DIR) {
@@ -605,8 +606,38 @@ try {
   await page.evaluate(() => { window.testTagOutsideView = true; window.testTag = "5901234123457"; });
   await page.waitForTimeout(1100);
   assert.equal(await page.locator(".recent").count(),0);
+  let releaseFirstScan;
+  const waitForRelease = new Promise((resolve) => { releaseFirstScan = resolve; });
+  let startedFirstScan;
+  const waitForScan = new Promise((resolve) => { startedFirstScan = resolve; });
+  await page.route("**/api/workspace/boxes?boxId=*", async (route) => {
+    if (route.request().method() !== "POST" || route.request().postDataJSON()?.action !== "scan")
+      return route.continue();
+    startedFirstScan();
+    await waitForRelease;
+    return route.continue();
+  });
   await page.evaluate(() => { window.testTagOutsideView = false; });
-  await scanBoxTag("5901234123457", "測試外套", 1);
+  try {
+    await Promise.race([waitForScan, page.waitForTimeout(6000).then(() => { throw Error("No warehouse scan request"); })]);
+    await page.getByRole("link", { name: "返回箱子清單", exact: true }).click();
+    await page.getByRole("link", { name: "儲存後返回清單…", exact: true }).waitFor();
+  } finally {
+    releaseFirstScan();
+    await page.unroute("**/api/workspace/boxes?boxId=*");
+  }
+  const draftBox = page.getByRole("link", { name: /BOX-001.*盤點中.*1 個品項 · 1 件/ });
+  await draftBox.waitFor();
+  await draftBox.getByText(/^更新 /).waitFor();
+  assert.equal(await draftBox.getByText(/^最後/).count(), 0);
+  await page.getByRole("link", { name: "返回庫存盤點", exact: true }).click();
+  const coatLocations = page.locator(".stock-row").filter({ hasText: "測試外套" })
+    .getByRole("list", { name: "所在箱", exact: true });
+  await coatLocations.getByRole("link", { name: "BOX-001 · 1 件（盤點中）" }).click();
+  await page.getByRole("heading", { name: "BOX-001", exact: true }).waitFor();
+  await page.evaluate(installCamera);
+  await page.getByRole("button", { name: "繼續盤這箱", exact: true }).click();
+  await page.getByText(cameraReady, { exact: true }).waitFor();
   await scanBoxTag("4006381333931", "測試襯衫", 1);
   const searchBox = page.getByRole("searchbox", { name: "搜尋箱內商品" });
   const boxItems = page.locator(".box-items li");

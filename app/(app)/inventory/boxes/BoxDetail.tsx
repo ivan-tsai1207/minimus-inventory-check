@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { boxesPath, boxTotal, eventBoxesPath, type BoxSnapshot } from "@/lib/warehouse/boxes";
 import { matches, taipei, type Count, type ProductIdentity } from "@/lib/warehouse/model";
 import { useWorkspace } from "@/lib/warehouse/useWorkspace";
@@ -28,6 +28,7 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
   const { box, session, draft, confirmed } = data;
   const back = eventId ? eventBoxesPath(eventId) : boxesPath;
   const [counting, setCounting] = useState(false);
+  const [returning, setReturning] = useState(false);
   const [camera, setCamera] = useState(false);
   const [last, setLast] = useState("");
   const [unknown, setUnknown] = useState("");
@@ -68,6 +69,11 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
       {!visibleItems.length && <p className="muted" role="status">箱內沒有符合的商品。</p>}
     </>
   );
+  useEffect(() => {
+    if (!returning) return;
+    if (ws.error) setReturning(false);
+    else if (!ws.locked) router.push(back);
+  }, [back, returning, router, ws.error, ws.locked]);
 
   async function start() {
     setNotice("");
@@ -100,7 +106,7 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
   }
 
   function scan(code: string) {
-    if (ws.paused || !active || unknown || photo || confirmation || picking) return;
+    if (ws.paused || !active || unknown || photo || confirmation || picking || returning) return;
     const row = catalog.get(code);
     if (!row) {
       setUnknown(code);
@@ -136,7 +142,12 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
   if (!ws.data || !box) return <main className="work"><h1>找不到這個箱子</h1><Link href={eventId ? "/event" : back}>返回清單</Link></main>;
   return (
     <main className="work box-print-view">
-      <Link className="work-link" href={back}>返回箱子清單</Link>
+      <Link className="work-link" href={back} prefetch={false} onNavigate={(event) => {
+        if (!eventId && ws.online && !ws.error && (ws.busy || ws.pending > 0)) {
+          event.preventDefault();
+          setReturning(true);
+        }
+      }}>{returning ? "儲存後返回清單…" : "返回箱子清單"}</Link>
       <header className="page-head">
         <div><p className="kicker">{ws.data.event?.name ?? box.location}</p><h1>{box.label}</h1></div>
         {active ? <span className="tag live">盤點中</span> : canManage && !settings && (
@@ -153,7 +164,7 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
         <>
           {camera && (
             <Camera requireClear waitForClearOnOpen={!eventId && (active.items.length > 0 || !!last)}
-              paused={ws.paused || !!unknown || !!photo || !!confirmation || picking}
+              paused={ws.paused || !!unknown || !!photo || !!confirmation || picking || returning}
               onCode={scan} onClose={() => { setCamera(false); setUnknown(""); setPicking(false); }}>
               {pickupNotice && <p className="notice" role="status">{pickupNotice}</p>}
               {recent && (
@@ -227,7 +238,7 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
           </div>
           {confirmed ? (
             <>
-              <p className="muted">最後更新 {taipei(confirmed.confirmed_at)}</p>
+              <p className="muted">更新 {taipei(confirmed.confirmed_at)}</p>
               {!confirmed.items.length && <p>這箱目前是空箱。</p>}
               {searchField}
               <ul className="box-items">

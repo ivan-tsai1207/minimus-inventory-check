@@ -126,33 +126,43 @@ export default function BoxList({ actor, initial, writable }: {
             <section className="box-location" key={location ?? "event"}>
               {location && <h3>{location}</h3>}
               <ul className="box-list">
-                {stored.map((box) => (
-                  <li key={box.id}>
-                    {selecting ? (
-                      <label className="box-check">
-                        <input type="checkbox" aria-label={box.location ? box.label + " · " + box.location : box.label}
-                          disabled={!box.confirmed_at} checked={!!box.confirmed_at && checked.has(box.id)}
-                          onChange={(event) => {
-                            const isChecked = event.currentTarget.checked;
-                            setChecked((previous) => {
-                              const next = new Set(previous);
-                              if (isChecked) next.add(box.id);
-                              else next.delete(box.id);
-                              return next;
-                            });
-                          }} />
-                        <strong>{box.label}</strong>
-                        {!box.confirmed_at && <small>尚無箱內清單</small>}
-                      </label>
-                    ) : (
-                      <Link href={boxPath(box.id, eventId)}>
-                        <strong>{box.label}</strong>
-                        <span>{data.session ? status[box.progress] : box.confirmed_at ? "已確認" : "待盤點"}</span>
-                        <small>{box.confirmed_at ? "最後更新 " + taipei(box.confirmed_at) : "尚無箱內清單"}</small>
-                      </Link>
-                    )}
-                  </li>
-                ))}
+                {stored.map((box) => {
+                  const updated = box.updated_at === undefined ? box.confirmed_at : box.updated_at;
+                  return (
+                    <li key={box.id}>
+                      {selecting ? (
+                        <label className="box-check">
+                          <input type="checkbox" aria-label={box.location ? box.label + " · " + box.location : box.label}
+                            disabled={!box.confirmed_at} checked={!!box.confirmed_at && checked.has(box.id)}
+                            onChange={(event) => {
+                              const isChecked = event.currentTarget.checked;
+                              setChecked((previous) => {
+                                const next = new Set(previous);
+                                if (isChecked) next.add(box.id);
+                                else next.delete(box.id);
+                                return next;
+                              });
+                            }} />
+                          <strong>{box.label}</strong>
+                          {!box.confirmed_at && <small>尚無箱內清單</small>}
+                        </label>
+                      ) : (
+                        <Link href={boxPath(box.id, eventId)}>
+                          <strong>{box.label}</strong>
+                          <span>{data.session ? status[box.progress] : box.confirmed_at ? "已確認" : "待盤點"}</span>
+                          {box.item_count !== undefined || updated ? (
+                            <div className="box-list-meta">
+                              {box.item_count !== undefined && (
+                                <span>{box.item_count} 個品項 · {box.piece_count} 件</span>
+                              )}
+                              {updated && <time dateTime={updated}>更新 {taipei(updated)}</time>}
+                            </div>
+                          ) : <small>尚無箱內清單</small>}
+                        </Link>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           );

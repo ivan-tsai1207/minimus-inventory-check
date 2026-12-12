@@ -135,3 +135,57 @@ test("續盤帶入本輪已確認件數，重送不重複帶入，完成只記�
     await db.close();
   }
 });
+
+test("箱子清單讀取即時暫存，商品所在箱分別標記盤點中和已確認", async () => {
+  const db = await database(undefined, { through: "2026121213_resume_box_count.sql" });
+  const get = async (sql, args) => (await db.query(sql, args)).rows[0].v;
+  const write = (action, fields, key = crypto.randomUUID()) =>
+    get("select warehouse_box_write($1,$2,$3) v", [key, action, JSON.stringify(fields)]);
+  const stock = (id = null) => get("select warehouse_snapshot($1) v", [id]);
+  const summaries = async () => (await get("select warehouse_box_snapshot() v")).boxes;
+  try {
+    const { session } = await command(db, "inventory", "start", {
+      title: "箱內分佈", source: "fixture", asOf: "2026-12-12T00:00:00Z", mapping: {},
+      items: [{ id: "A", name: "外套", expected: 3 }, { id: "B", name: "襯衫", expected: 1 }],
+    });
+    const [coat, shirt] = (await stock()).rows;
+    const { box: first } = await write("create", { location: "ZENLET", label: "BOX-001" });
+    const { box: second } = await write("create", { location: "JPass", label: "BOX-002" });
+    const firstCount = { session, ...(await write("begin", { session, box: first })) };
+    const secondCount = { session, ...(await write("begin", { session, box: second })) };
+    await write("scan", { ...firstCount, row: coat.id, code: "A" });
+    await write("finish", { ...firstCount, version: 1 });
+    await write("scan", { ...secondCount, row: coat.id, code: "A" });
+
+    await db.exec("reset role");
+    await db.exec(await readFile(
+      new URL("../supabase/migrations/2026121214_box_progress.sql", import.meta.url), "utf8"));
+    await db.exec("set role authenticated");
+    const overview = async (id) => (await summaries()).find((box) => box.id === id);
+    assert.equal((await overview(first)).item_count, 1);
+    assert.ok((await overview(first)).updated_at);
+    assert.equal((await overview(second)).updated_at, null, "existing draft has no invented timestamp");
+    const key = crypto.randomUUID();
+    const addition = { ...secondCount, row: shirt.id, code: "B" };
+    await write("scan", addition, key);
+    const saved = await overview(second);
+    assert.deepEqual([saved.progress, saved.item_count, saved.piece_count], ["draft", 2, 2]);
+    assert.ok(Date.parse(saved.updated_at) > 0);
+    await write("scan", addition, key);
+    assert.deepEqual(await overview(second), saved);
+    const [savedCoat, savedShirt] = (await stock()).rows;
+    assert.deepEqual(savedCoat.box_locations.map(({ id, qty, draft }) => [id, qty, draft]), [
+      [first, 1, false], [second, 1, true],
+    ]);
+    assert.deepEqual(savedShirt.box_locations.map(({ id, qty, draft }) => [id, qty, draft]), [
+      [second, 1, true],
+    ]);
+    assert.equal(savedCoat.qty, 1);
+    assert.equal((await stock(session)).rows[0].box_locations, undefined);
+    await write("discard", { ...secondCount, version: 2 });
+    assert.deepEqual([(await overview(second)).item_count, (await overview(second)).piece_count], [0, 0]);
+    assert.deepEqual((await stock()).rows[0].box_locations.map((box) => box.id), [first]);
+  } finally {
+    await db.close();
+  }
+});

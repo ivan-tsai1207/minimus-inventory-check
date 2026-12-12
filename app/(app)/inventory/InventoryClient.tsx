@@ -67,10 +67,7 @@ export default function InventoryClient({
   return (
     <main className="work">
       <header className="page-head">
-        <div>
-          <p className="kicker">台灣倉庫</p>
-          <h1>{s ? s.title : "庫存盤點"}</h1>
-        </div>
+        <h1>台灣庫存盤點</h1>
         {s ? <span className="tag live">盤點中</span> : <Link className="box-entry" href={boxesPath}>查看箱子</Link>}
       </header>
       {notice && <p className="notice" role="status">{notice}</p>}

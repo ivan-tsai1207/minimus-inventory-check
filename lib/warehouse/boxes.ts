@@ -24,6 +24,9 @@ export type WarehouseBox = {
   label: string;
   revision: number;
   confirmed_at: string | null;
+  updated_at?: string | null;
+  item_count?: number;
+  piece_count?: number;
   progress: "draft" | "confirmed" | "pending";
 };
 

@@ -1,5 +1,13 @@
 import type { InventoryRow } from "@/lib/types";
 
+export type ProductBoxLocation = {
+  id: string;
+  label: string;
+  location: string;
+  qty: number;
+  draft: boolean;
+};
+
 export type CountRow = Omit<InventoryRow, "expected_qty"> & {
   expected_qty: number | null;
   counted: boolean;
@@ -7,6 +15,7 @@ export type CountRow = Omit<InventoryRow, "expected_qty"> & {
   codes: string[];
   photo_version?: string | null;
   box_qty?: number;
+  box_locations?: ProductBoxLocation[];
 };
 export type ProductIdentity = Pick<CountRow, "product_id" | "product_name" | "color" | "size" | "photo_version">;
 export type Count = {

@@ -627,8 +627,32 @@
 }
 .work
   .stock-row
-  > :is(.quantities, .location-stock, .stock-note, details, .stock-edit) {
+  > :is(.quantities, .location-stock, .stock-boxes, .stock-note, details, .stock-edit) {
   grid-column: 1 / -1;
+}
+.work .stock-boxes {
+  display: flex;
+  align-items: baseline;
+  gap: .25rem .6rem;
+  font-size: .875rem;
+}
+.work .stock-boxes small {
+  flex-shrink: 0;
+  color: var(--ink-3);
+  font-size: inherit;
+}
+.work .stock-boxes ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem .75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.work .stock-boxes a {
+  color: var(--forest);
+  text-decoration: underline;
+  text-underline-offset: .18em;
 }
 .work .stock-row .quantities {
   gap: 1px;
@@ -915,6 +939,18 @@
 }
 .work .box-list small {
   grid-column: 1 / -1;
+}
+.work .box-list-meta {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .2rem .8rem;
+  color: var(--ink-3);
+  font-size: .875rem;
+}
+.work .box-list-meta time {
+  margin-inline-start: auto;
 }
 .work .box-select-bar {
   position: sticky;
