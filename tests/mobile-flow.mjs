@@ -677,6 +677,8 @@ try {
   if (process.env.TEST_SCREEN_DIR) {
     await page.locator(".summary").screenshot({ path: join(process.env.TEST_SCREEN_DIR, "box-entry-phone.png") });
     await page.setViewportSize({ width: 1366, height: 900 });
+    const scanBounds = await scanActions.getByRole("button", { name: "開始掃碼", exact: true }).boundingBox();
+    assert.ok(scanBounds.height <= 60, "desktop scan button stays on one line");
     await page.locator(".summary").screenshot({ path: join(process.env.TEST_SCREEN_DIR, "box-entry-desktop.png") });
     await page.setViewportSize({ width: 390, height: 844 });
   }
@@ -895,6 +897,7 @@ try {
   assert.deepEqual((await (await ctx.request.get(app.base + "/api/workspace/event?eventId=2")).json()).data.movements, []);
   console.log("PASS event packing: CSV, event-specific box scanning, remaining quantities, photo and QR.");
   await printed.getByRole("button", { name: "關閉預覽" }).click();
+  await page.locator(".box-select-bar").getByRole("button", { name: "取消", exact: true }).click();
   await page.getByRole("button", { name: "新增箱子", exact: true }).click();
   await page.getByLabel("外箱名稱").fill("活動箱-02");
   await page.getByRole("button", { name: "建立箱子", exact: true }).click();

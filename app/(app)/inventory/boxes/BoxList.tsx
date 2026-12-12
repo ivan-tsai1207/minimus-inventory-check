@@ -178,7 +178,7 @@ export default function BoxList({ actor, initial, writable }: {
                       <Link href={boxPath(box.id, eventId)}>
                         <strong>{box.label}</strong>
                         <span>{ws.data.session ? status[box.progress] : box.confirmed_at ? "已確認" : "待盤點"}</span>
-                        <small>{box.confirmed_at ? "上次核對 " + taipei(box.confirmed_at) : "尚無箱內清單"}</small>
+                        <small>{box.confirmed_at ? "最後更新 " + taipei(box.confirmed_at) : "尚無箱內清單"}</small>
                       </Link>
                     )}
                   </li>

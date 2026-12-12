@@ -190,8 +190,8 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
           </div>
           {confirmed ? (
             <>
-              <p className="muted">最後核對 {taipei(confirmed.confirmed_at)}</p>
-              {!confirmed.items.length && <p>上次確認為空箱。</p>}
+              <p className="muted">最後更新 {taipei(confirmed.confirmed_at)}</p>
+              {!confirmed.items.length && <p>這箱目前是空箱。</p>}
               <ul className="box-items">
                 {confirmed.items.map((item) => (
                   <li key={item.id}>

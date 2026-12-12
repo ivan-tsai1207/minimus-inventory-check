@@ -850,11 +850,11 @@
   align-items: center;
 }
 .work .summary-actions .scan-action {
-  flex: 1;
-  min-width: 0;
+  flex: 1 0 auto;
+  white-space: nowrap;
 }
 .work .summary-actions .box-entry {
-  flex: 1;
+  flex: 1 0 auto;
   min-height: 48px;
   background: transparent;
   border-color: #8ba396;
