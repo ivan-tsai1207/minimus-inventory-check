@@ -30,16 +30,19 @@ export type ImportedProduct = {
   packingQuantities?: number[];
 };
 export type Mode = "inventory" | "event" | "packing";
-export type PackingSelection = { index: number; includeInPacking: boolean };
-export type PackingQuantityColumn = { name: string; includeInPacking: boolean };
+export type PackingSelection = { index: number; includeInPacking: boolean; taiwan?: boolean };
+export type PackingQuantityColumn = { name: string; includeInPacking: boolean; taiwan?: boolean };
 export const isReturnColumn = (label: string) =>
   /返して|返却|返送|歸還|退回|^returns?(?:\s|$)/i.test(label);
+export const isTaiwanPackingColumn = (label: string) =>
+  /^(?:(?:台湾|台灣)(?:から)?持参|台灣(?:帶出|帶來|取用|補取))$/.test(norm(label));
 export const packingColumnName = (header: Cell[], index: number) =>
   header[index]?.text.trim() || "第 " + (index + 1) + " 欄";
 export function defaultPackingSelections(header: Cell[], expected: number): PackingSelection[] {
   const selections = header.flatMap(({ text }, index) => {
-    const includeInPacking = /^(?:日本|台湾|台灣)から持参$/.test(norm(text));
-    return includeInPacking || isReturnColumn(text) ? [{ index, includeInPacking }] : [];
+    const taiwan = isTaiwanPackingColumn(text);
+    const includeInPacking = taiwan || /^日本から持参$/.test(norm(text));
+    return includeInPacking || isReturnColumn(text) ? [{ index, includeInPacking, taiwan }] : [];
   });
   if (expected >= 0 && !selections.some((column) => column.includeInPacking))
     selections.unshift({ index: expected, includeInPacking: true });
@@ -129,9 +132,10 @@ export function preview(
   const errors: string[] = [],
     warnings: string[] = [],
     items: ImportedProduct[] = [];
-  const quantityColumns = packingSelections.map(({ index, includeInPacking }) => ({
+  const quantityColumns = packingSelections.map(({ index, includeInPacking, taiwan }) => ({
     name: packingColumnName(grid[at] ?? [], index),
     includeInPacking,
+    ...(taiwan === undefined ? {} : { taiwan }),
   }));
   const storeColumns = new Map<string, number>();
   // This sheet labels the stores one row above the stock quantity headers.

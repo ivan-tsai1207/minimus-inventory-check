@@ -142,6 +142,12 @@ export async function localApp({
         return answer((await result("select activity_packing_write($1,$2,$3::jsonb) v", [
           body.p_request, body.p_action, JSON.stringify(body.p_data),
         ]))[0].v);
+      if (path === "/rest/v1/rpc/activity_pickup_targets")
+        return answer((await result("select activity_pickup_targets($1) v", [body.p_sku]))[0].v);
+      if (path === "/rest/v1/rpc/activity_pickup_from_warehouse")
+        return answer((await result("select activity_pickup_from_warehouse($1,$2::jsonb) v", [
+          body.p_request, JSON.stringify(body.p_data),
+        ]))[0].v);
       if (path === "/rest/v1/rpc/warehouse_box_manage" || path === "/rest/v1/rpc/activity_box_manage") {
         const fn = path.endsWith("warehouse_box_manage") ? "warehouse_box_manage" : "activity_box_manage";
         return answer((await result("select " + fn + "($1,$2,$3::jsonb) v", [

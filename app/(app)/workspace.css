@@ -853,13 +853,10 @@
   flex: 1 0 auto;
   white-space: nowrap;
 }
-.work .summary-actions .box-entry {
-  flex: 1 0 auto;
-  min-height: 48px;
-  background: transparent;
-  border-color: #8ba396;
-  color: white;
-  white-space: nowrap;
+.work .inventory-box-action {
+  padding: 10px 15px;
+  border-radius: 7px;
+  text-decoration: none;
 }
 .work .summary-actions :focus-visible {
   outline-color: white;
@@ -869,9 +866,16 @@
     flex-direction: column;
     align-items: stretch;
   }
-  .work .summary-actions .box-entry {
-    width: 100%;
-  }
+}
+.work .pickup-hint {
+  display: grid;
+  gap: .5rem;
+  grid-column: 1 / -1;
+  padding-top: .65rem;
+  border-top: 1px solid var(--border);
+}
+.work .pickup-hint .work-link {
+  margin-inline-start: .5rem;
 }
 .work .box-item-controls {
   display: grid;

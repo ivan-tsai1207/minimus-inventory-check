@@ -17,6 +17,7 @@ const names: Record<string, string> = {
   review: "確認商品",
   restore: "恢復未盤點",
   box_finish: "完成箱內盤點",
+  pickup_activity: "移入活動箱",
 };
 function value(raw: string | null) {
   if (raw === null) return "—";
@@ -24,7 +25,7 @@ function value(raw: string | null) {
     const r = JSON.parse(raw);
     if (r && typeof r === "object" && typeof r.qty === "number")
       return (
-        (r.counted ? r.qty + " 件" : "未盤") + (r.note ? " · " + r.note : "")
+        (r.counted ? r.qty + " 件" : "未盤") + (r.activity_box ? " · " + r.activity_box : r.note ? " · " + r.note : "")
       );
   } catch {}
   return raw;

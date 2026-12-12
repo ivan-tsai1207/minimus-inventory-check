@@ -43,6 +43,8 @@ npm run inventory:local -- --data-dir .local-inventory/warehouse
 
 活動頁可用「開始活動盤點」掃描整場活動。參考清單包含已登記的活動用貨，以及備貨清單中計入裝箱的其他品項。「備貨清單與裝箱」從上方的箱子區選箱盤點。活動設定可變更名稱、封存或刪除活動。封存後可查看紀錄，刪除會把活動從清單移除，並保留後端紀錄。
 
+日常盤點從「按箱盤點」選箱再掃吊牌。掃到有台灣備貨需求的品項會提示活動名稱和缺件數，選擇活動箱並確認後，一次移入 1 件並更新兩邊的箱內清單。活動匯入時可將數量欄指定為「台灣倉庫備貨」。
+
 ## 測試及審查
 
 ```sh
@@ -83,5 +85,6 @@ TEST_ENGINE=webkit npm run test:mobile
 9. `supabase/migrations/2026121209_box_management.sql` 增加日常與活動的箱名、空箱移除與箱內商品移動。
 10. `supabase/migrations/2026121210_packing_quantity_columns.sql` 保存活動備貨的多個數量欄與用途，匯入時略過全為零的品項。
 11. `supabase/migrations/2026121211_event_workflow.sql` 讓活動盤點讀取備貨品項，並加入活動刪除與專屬管理權限。
+12. `supabase/migrations/2026121212_activity_pickup.sql` 保存日常按箱盤點移入活動箱的操作，並核對台灣備貨缺件數。
 
 正式發布前先在測試庫驗證遷移及備份還原。請 Claude 檢查同一提交，並以實體 iPhone Safari、真實吊牌驗收同款五件、交錯掃碼、斷線重開、拒絕鏡頭、鎖屏與切換 App，記錄型號及 iOS 版本。確認後再遷移正式庫並發布相符的網站版本。

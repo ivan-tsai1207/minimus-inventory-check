@@ -48,6 +48,7 @@ const messages: Record<string, string> = {
   PICK_LIST_REQUIRED: "請先匯入這場活動的備貨清單。",
   EMPTY_PICK_LIST: "所選數量欄沒有 1 件以上的品項。",
   PICK_UNKNOWN: "這個條碼未列在本次備貨清單上。",
+  ACTIVITY_PICKUP_FILLED: "這個品項的活動備貨數量已補足。",
   EVENT_EXISTS: "這一天已有同名活動，請調整活動名稱或日期。",
   EVENT_REMOVED: "這場活動已刪除，請返回活動清單。",
   INSUFFICIENT: "所選來源與位置的件數不足。",
@@ -95,6 +96,12 @@ export async function GET(req: Request, ctx: Context) {
   const boxId = domain === "boxes" || domain === "packing" ? requestedBox(params) : undefined;
   if (eventId === null) return reply({ error: "活動編號無效。" }, 400);
   if (boxId === null) return reply({ error: "箱號連結無效。" }, 400);
+  const pickupSku = params.get("activityPickup");
+  if (domain === "inventory" && pickupSku !== null) {
+    if (!pickupSku.trim() || pickupSku.length > 200) return reply({ error: messages.INVALID_PRODUCT }, 400);
+    const { data, error } = await auth.supabase.rpc("activity_pickup_targets", { p_sku: pickupSku });
+    return error ? reply({ error: "無法讀取活動備貨需求。" }, 503) : reply({ data });
+  }
   if (domain === "inventory" && params.has("rowAudit")) {
     const offset = Math.max(
       0,
@@ -217,7 +224,9 @@ export async function POST(req: Request, ctx: Context) {
     : domain === "inventory" ? "warehouse_write"
     : domain === "event" && body.action.startsWith("count_") ? "activity_count_write"
     : "activity_write";
-  const { data, error } = body.action === "restore" && (domain === "inventory" || domain === "event")
+  const { data, error } = domain === "boxes" && body.action === "pickup_activity"
+    ? await auth.supabase.rpc("activity_pickup_from_warehouse", { p_request: body.key, p_data: body.data })
+    : body.action === "restore" && (domain === "inventory" || domain === "event")
     ? await auth.supabase.rpc(
         domain === "inventory" ? "restore_inventory_row" : "restore_event_count_row",
         { p_request: body.key, p_data: body.data },

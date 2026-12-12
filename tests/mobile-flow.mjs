@@ -289,133 +289,13 @@ try {
     .evaluate((image) => image.decode());
   assert.ok(await photoDialog.getByText(photoSku, { exact: true }).isVisible());
   await photoDialog.getByRole("button", { name: "關閉照片" }).click();
-  await page.evaluate(installCamera);
-  await page.evaluate(() => {
-    window.testDenyCamera = true;
-  });
-  await page.getByRole("button", { name: "開始掃碼" }).click();
-  await page.getByText(/無法使用鏡頭。請確認/).waitFor();
-  assert.ok(await page.getByLabel("手動輸入商品 ID 或條碼").isVisible());
-  await page.evaluate(() => {
-    window.testDenyCamera = false;
-  });
-  await page.getByRole("button", { name: "重新啟動鏡頭" }).click();
-  try {
-    await page
-      .getByText("將一張吊牌的條碼橫放在畫面中央，掃到後移開。")
-      .waitFor();
-  } catch (error) {
-    console.error(
-      "Camera startup",
-      await page.locator(".camera").innerText(),
-      await page.locator("video").evaluate((v) => ({
-        width: v.videoWidth,
-        ready: v.readyState,
-        paused: v.paused,
-        tracks: v.srcObject?.getTracks().map((t) => t.readyState),
-        hasCamera: typeof navigator.mediaDevices?.getUserMedia,
-        visible: v.getBoundingClientRect().top,
-      })),
-      jsErrors,
-    );
-    throw error;
-  }
-  const beforeScan = inventoryRequests.length;
-  const viewfinder = await page.locator("video").evaluate((v) => ({
-    sourceIsPortrait: v.videoHeight > v.videoWidth,
-    viewIsWide: v.clientWidth >= v.clientHeight * 1.8,
-    fit: getComputedStyle(v).objectFit,
-  }));
-  assert.deepEqual(viewfinder, {
-    sourceIsPortrait: true,
-    viewIsWide: true,
-    fit: "cover",
-  });
-  await page.evaluate(() => {
-    window.testTagOutsideView = true;
-    window.testTag = "5901234123457";
-  });
-  await page.waitForTimeout(1100);
-  assert.equal(
-    inventoryRequests.length,
-    beforeScan,
-    "a tag outside the visible crop must not count",
-  );
-  await page.evaluate(() => {
-    window.testTagOutsideView = false;
-  });
-  await page.getByText("已儲存 1 件", { exact: true }).waitFor();
-  assert.deepEqual(
-    inventoryRequests.slice(beforeScan),
-    ["POST"],
-    "confirmed scan and current snapshot arrive together",
-  );
-  assert.equal(
-    await page.getByRole("heading", { name: "商品明細" }).count(),
-    0,
-  );
-  if (process.env.TEST_SCREEN_DIR) {
-    await mkdir(process.env.TEST_SCREEN_DIR, { recursive: true });
-    await page.screenshot({
-      path: join(process.env.TEST_SCREEN_DIR, "scan.png"),
-    });
-  }
-  const recentPhoto = page
-    .locator(".recent")
-    .getByRole("button", { name: /查看商品照片/ });
-  await checkThumbnail(recentPhoto);
-  await recentPhoto.click();
-  await photoDialog.getByRole("img").evaluate((image) => image.decode());
-  const beforePhoto = inventoryRequests.length;
-  await page.evaluate(() => {
-    window.testTag = "4006381333931";
-  });
-  await page.waitForTimeout(1200);
-  assert.equal(
-    inventoryRequests.length,
-    beforePhoto,
-    "a new tag behind an enlarged photo must not count",
-  );
-  await page.evaluate(() => {
-    window.testTag = "5901234123457";
-  });
-  // Allow the mock's 70 ms video timer to paint the original tag before resuming.
-  await page.waitForTimeout(160);
-  await page.keyboard.press("Escape");
-  await photoDialog.waitFor({ state: "hidden" });
-  await page.waitForTimeout(2200);
-  assert.ok(await page.getByText("已儲存 1 件", { exact: true }).isVisible());
-  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
-  await page.evaluate(() => {
-    window.testTag = "";
-    window.testLandscapeCamera = true;
-    window.testCode39 = true;
-  });
-  await page.getByRole("button", { name: "重新啟動鏡頭" }).click();
-  await page
-    .getByText("將一張吊牌的條碼橫放在畫面中央，掃到後移開。")
-    .waitFor();
-  let lost = false;
-  await page.route("**/api/workspace/inventory", async (route) => {
-    if (!lost && route.request().method() === "POST") {
-      lost = true;
-      const r = await route.fetch();
-      assert.equal(r.status(), 200);
-      await route.abort();
-    } else await route.continue();
-  });
-  await page.evaluate(() => {
-    window.testTag = "5901234123457";
-  });
-  await page.getByRole("button", { name: "重新核對並繼續" }).waitFor();
-  const beforeReload = inventoryRequests.length;
+  assert.equal(await page.getByRole("button", { name: "開始掃碼", exact: true }).count(),0);
+  const firstRound = (await (await ctx.request.get(app.base + "/api/workspace/inventory")).json()).data;
+  const firstCoat = firstRound.rows.find((row) => row.product_id === photoSku);
+  for (let count = 0; count < 2; count++)
+    await command(app.db, "inventory", "scan", { session: firstRound.id, row: firstCoat.id, code: "5901234123457" });
   await page.reload();
   await page.getByRole("button", { name: "修改數量或備註" }).last().click();
-  assert.deepEqual(
-    inventoryRequests.slice(beforeReload),
-    ["GET:receipt"],
-    "reload recovers a lost acknowledgement without scanning twice",
-  );
   await page.getByRole("button", { name: "確認為零" }).click();
   const beforeZero = inventoryRequests.length;
   await page.route(
@@ -505,7 +385,7 @@ try {
       .includes("locationQuantities"),
   );
   console.log(
-    "PASS mobile flow: real EAN decoded from synthetic video, held tag, lost acknowledgement/reload, zero count, history and Excel.",
+    "PASS inventory: single box entry, save reconciliation, zero count, history and Excel.",
   );
   await page.getByRole("link", { name: "活動用貨", exact: true }).click();
   await page.getByRole("button", { name: "新增活動" }).click();
@@ -673,25 +553,31 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(app.base + "/inventory");
   const scanActions = page.locator(".summary-actions");
-  await scanActions.getByRole("button", { name: "開始掃碼", exact: true }).waitFor();
   await scanActions.getByRole("link", { name: "按箱盤點", exact: true }).waitFor();
   if (process.env.TEST_SCREEN_DIR) {
     await page.locator(".summary").screenshot({ path: join(process.env.TEST_SCREEN_DIR, "box-entry-phone.png") });
     await page.setViewportSize({ width: 1366, height: 900 });
-    const scanBounds = await scanActions.getByRole("button", { name: "開始掃碼", exact: true }).boundingBox();
+    const scanBounds = await scanActions.getByRole("link", { name: "按箱盤點", exact: true }).boundingBox();
     assert.ok(scanBounds.height <= 60, "desktop scan button stays on one line");
     await page.locator(".summary").screenshot({ path: join(process.env.TEST_SCREEN_DIR, "box-entry-desktop.png") });
     await page.setViewportSize({ width: 390, height: 844 });
   }
   await page.getByRole("link", { name: "按箱盤點", exact: true }).click();
-  async function addBox(name) {
+  async function addBox(name, denyCamera = false) {
     await page.getByRole("button", { name: "新增箱子", exact: true }).click();
     await page.getByLabel("外箱名稱").fill(name);
     await page.getByLabel("存放地點").selectOption("ZENLET");
     await page.getByRole("button", { name: "建立箱子" }).click();
     await page.getByRole("heading", { name, exact: true }).waitFor();
     await page.evaluate(installCamera);
+    if (denyCamera) await page.evaluate(() => { window.testDenyCamera = true; });
     await page.getByRole("button", { name: "開始盤這箱", exact: true }).click();
+    if (denyCamera) {
+      await page.getByText(/無法使用鏡頭。請確認/).waitFor();
+      assert.ok(await page.getByLabel("手動輸入商品 ID 或條碼").isVisible());
+      await page.evaluate(() => { window.testDenyCamera = false; });
+      await page.getByRole("button", { name: "重新啟動鏡頭" }).click();
+    }
     await page.getByText(cameraReady, { exact: true }).waitFor();
   }
   async function scanBoxTag(code, name, qty) {
@@ -706,7 +592,16 @@ try {
     await page.getByRole("button", { name: "確認完成這箱", exact: true }).click();
     await page.getByRole("heading", { name: "箱內清單", exact: true }).waitFor();
   }
-  await addBox("BOX-001");
+  await addBox("BOX-001", true);
+  assert.deepEqual(await page.locator("video").evaluate((v) => ({
+    sourceIsPortrait: v.videoHeight > v.videoWidth,
+    viewIsWide: v.clientWidth >= v.clientHeight * 1.8,
+    fit: getComputedStyle(v).objectFit,
+  })), { sourceIsPortrait: true, viewIsWide: true, fit: "cover" });
+  await page.evaluate(() => { window.testTagOutsideView = true; window.testTag = "5901234123457"; });
+  await page.waitForTimeout(1100);
+  assert.equal(await page.locator(".recent").count(),0);
+  await page.evaluate(() => { window.testTagOutsideView = false; });
   await scanBoxTag("5901234123457", "測試外套", 1);
   await scanBoxTag("4006381333931", "測試襯衫", 1);
   await finishBox();
@@ -964,6 +859,40 @@ try {
   await page.waitForURL("**/event");
   assert.equal(await page.getByRole("link", { name: /春季市集驗收/ }).count(), 0);
   console.log("PASS activity workflow: picking-list scan, box-first layout, rename, archive and remove.");
+
+  const { activity: pickupEvent } = await command(app.db, "event", "create", { name: "台灣出貨活動", date: "2026-12-12" });
+  const packingWrite = async (action, data) => (await app.db.query("select activity_packing_write($1,$2,$3) v",
+    [crypto.randomUUID(), action, JSON.stringify({ eventId: pickupEvent, ...data })])).rows[0].v;
+  await packingWrite("import", {
+    version: 0, quantityColumns: [{ name: "台湾から持参", includeInPacking: true }],
+    items: [{ id: photoSku, name: "測試外套", color: "BK", size: "M", quantities: [1] }],
+  });
+  const { box: pickupBox } = await packingWrite("create", { label: "台灣活動箱" });
+  await page.goto(app.base + "/inventory");
+  await page.getByRole("link", { name: "按箱盤點", exact: true }).click();
+  await page.getByRole("link", { name: /BOX-002/ }).click();
+  await page.evaluate(installCamera);
+  const sourcePath = new URL(page.url()).pathname;
+  const pickupTargetPath = "/api/workspace/packing?eventId=" + pickupEvent + "&boxId=" + pickupBox;
+  const pickupSourcePath = "/api/workspace/boxes?boxId=" + sourcePath.split("/").at(-1);
+  const readPickup = async (path) => (await (await ctx.request.get(app.base + path)).json()).data;
+  await page.getByRole("button", { name: "重新盤這箱", exact: true }).click();
+  await page.getByText(cameraReady, { exact: true }).waitFor();
+  await scanBoxTag("5901234123457", "測試外套", 1);
+  await page.getByText("台灣出貨活動 · 台灣帶出還差 1 件", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "移入活動箱", exact: true }).click();
+  await page.getByLabel("活動箱", { exact: true }).selectOption(pickupBox);
+  await page.getByRole("button", { name: "取消", exact: true }).click();
+  assert.equal((await readPickup(pickupSourcePath)).draft.items[0].qty,1);
+  assert.equal((await readPickup(pickupTargetPath)).confirmed,null);
+  await page.getByRole("button", { name: "移入活動箱", exact: true }).click();
+  await page.getByRole("button", { name: "確認移入 1 件", exact: true }).click();
+  await page.getByText("已移入「台灣活動箱」1 件。", { exact: true }).waitFor();
+  assert.deepEqual((await readPickup(pickupSourcePath)).draft.items,[]);
+  assert.deepEqual((await readPickup(pickupSourcePath)).confirmed.items,[]);
+  assert.equal((await readPickup(pickupTargetPath)).confirmed.items[0].qty,1);
+  assert.equal((await readPickup("/api/workspace/inventory")).rows.find((row)=>row.product_id===photoSku).qty,1);
+  console.log("PASS pickup: one box entry, Taiwan shortage, cancel, and atomic one-piece transfer.");
   assert.deepEqual(jsErrors, []);
   console.log(
     "PASS popup flow: separate ledger, Japanese return, export, archive; 375/390/768 px layouts.",

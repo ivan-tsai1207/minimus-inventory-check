@@ -12,6 +12,7 @@ import { ProductPhotoDialog } from "../../components/ProductPhoto";
 import SaveState from "../../components/SaveState";
 import BoxLabel from "./BoxLabel";
 import { BoxSettings, MoveBoxItem } from "./BoxManagement";
+import ActivityPickup, { type PickupSelection } from "./ActivityPickup";
 
 export default function BoxDetail({ id, actor, initial, inventory, writable }: {
   id: string;
@@ -36,6 +37,8 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
   const [settings, setSettings] = useState(false);
   const [moving, setMoving] = useState<string | null>(null);
   const [photo, setPhoto] = useState<ProductIdentity | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [pickupNotice, setPickupNotice] = useState("");
   const boxLabel = useMemo(() => box ? [box] : [], [box]);
 
   const catalog = useMemo(() => {
@@ -79,14 +82,22 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
   }
 
   function scan(code: string) {
-    if (ws.paused || !active || unknown || photo || confirmation) return;
+    if (ws.paused || !active || unknown || photo || confirmation || picking) return;
     const row = catalog.get(code);
     if (!row) {
       setUnknown(code);
       return;
     }
     setLast(row);
+    setPickupNotice("");
     void modify("scan", { row, code });
+  }
+
+  async function pickup({ label, ...destination }: PickupSelection) {
+    if (!active || !recent || eventId) return false;
+    const saved = await modify("pickup_activity", { ...destination, row: recent.id, version: active.revision });
+    if (saved) setPickupNotice("已移入「" + label + "」1 件。");
+    return saved;
   }
 
   async function finish() {
@@ -98,6 +109,8 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
       setCamera(false);
       setLast("");
       setUnknown("");
+      setPicking(false);
+      setPickupNotice("");
       setConfirmation(null);
     }
   }
@@ -121,13 +134,16 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
       {active ? (
         <>
           {camera && (
-            <Camera requireClear paused={ws.paused || !!unknown || !!photo || !!confirmation}
-              onCode={scan} onClose={() => { setCamera(false); setUnknown(""); }}>
+            <Camera requireClear paused={ws.paused || !!unknown || !!photo || !!confirmation || picking}
+              onCode={scan} onClose={() => { setCamera(false); setUnknown(""); setPicking(false); }}>
+              {pickupNotice && <p className="notice" role="status">{pickupNotice}</p>}
               {recent && (
                 <div className="recent" aria-live="polite">
                   <span>最近辨識 · {box.label}</span>
                   <ProductTitle row={recent} eager onPhotoOpen={setPhoto} />
                   <strong>本箱已儲存 {recent.qty} 件</strong>
+                  {!eventId && <ActivityPickup key={recent.id} sku={recent.product_id} open={picking}
+                    locked={ws.locked} onOpenChange={setPicking} onPickup={pickup} />}
                 </div>
               )}
             </Camera>

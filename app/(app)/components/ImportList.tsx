@@ -8,6 +8,7 @@ import {
   fields,
   headerIndex,
   isReturnColumn,
+  isTaiwanPackingColumn,
   labels,
   packingColumnName,
   preview,
@@ -292,7 +293,8 @@ export default function ImportList({
                         const index = Number(event.target.value);
                         setPackingSelections((previous) => previous.map((column, i) =>
                           i === position
-                            ? { index, includeInPacking: !isReturnColumn(header[index]?.text ?? "") }
+                            ? { index, includeInPacking: !isReturnColumn(header[index]?.text ?? ""),
+                              taiwan: isTaiwanPackingColumn(header[index]?.text ?? "") }
                             : column));
                       }}>
                         <option value={-1}>請選擇欄位</option>
@@ -309,13 +311,14 @@ export default function ImportList({
                     <label>
                       用途
                       <select aria-label={"數量欄 " + (position + 1) + " 的用途"}
-                        value={selected.includeInPacking ? "pack" : "reference"}
+                        value={selected.includeInPacking ? selected.taiwan ? "taiwan" : "pack" : "reference"}
                         onChange={(event) => {
-                          const includeInPacking = event.target.value === "pack";
+                          const { value } = event.target;
                           setPackingSelections((previous) => previous.map((column, i) =>
-                            i === position ? { ...column, includeInPacking } : column));
+                            i === position ? { ...column, includeInPacking: value !== "reference", taiwan: value === "taiwan" } : column));
                         }}>
                         <option value="pack">計入裝箱件數</option>
+                        <option value="taiwan">台灣倉庫備貨</option>
                         <option value="reference">只供核對</option>
                       </select>
                     </label>
