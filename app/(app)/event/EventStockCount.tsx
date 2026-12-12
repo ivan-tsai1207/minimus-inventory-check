@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import type { ComponentProps } from "react";
 import type { EventCount, EventCountRow } from "@/lib/warehouse/activity";
 import { signed, taipei } from "@/lib/warehouse/model";
@@ -10,6 +11,7 @@ import SaveState from "../components/SaveState";
 import RestoreUncounted from "../components/RestoreUncounted";
 
 type Props = {
+  boxesHref: string;
   count?: EventCount;
   write: boolean;
   send: Send;
@@ -20,7 +22,7 @@ type Props = {
 };
 
 export default function EventStockCount({
-  count, write, send, locked, paused, saveStatus, onStart,
+  boxesHref, count, write, send, locked, paused, saveStatus, onStart,
 }: Props) {
   const [camera, setCamera] = useState(false);
   const [recentSku, setRecentSku] = useState("");
@@ -94,22 +96,28 @@ export default function EventStockCount({
         </p>
       )}
       {notice && <p className="notice" role="status">{notice}</p>}
-      {write && !active && (
-        <button className="primary" onClick={() => void start()} disabled={locked}>
-          {count ? "開始新一輪盤點" : "開始活動盤點"}
-        </button>
-      )}
-      {write && active && !showCamera && (
+      {!showCamera && (
         <div className="actions">
-          <button className="primary" onClick={() => { setClosing(null); setEditing(null); setCamera(true); }} disabled={locked}>
-            繼續掃碼
-          </button>
-          <button onClick={() => { setEditing(null); setConfirmZero(false); setClosing({ action: "count_finish", revision: count.revision }); }} disabled={locked || !rows.length}>
-            完成活動盤點
-          </button>
-          <button onClick={() => { setEditing(null); setClosing({ action: "count_cancel", revision: count.revision }); }} disabled={locked}>
-            取消這次盤點
-          </button>
+          {write && (!active ? (
+            <button className="primary" onClick={() => void start()} disabled={locked}>
+              {count ? "開始新一輪盤點" : "開始活動盤點"}
+            </button>
+          ) : (
+            <button className="primary" onClick={() => { setClosing(null); setEditing(null); setCamera(true); }} disabled={locked}>
+              繼續掃碼
+            </button>
+          ))}
+          <Link className="box-entry" href={boxesHref}>備貨清單與裝箱</Link>
+          {write && active && (
+            <>
+              <button onClick={() => { setEditing(null); setConfirmZero(false); setClosing({ action: "count_finish", revision: count.revision }); }} disabled={locked || !rows.length}>
+                完成活動盤點
+              </button>
+              <button onClick={() => { setEditing(null); setClosing({ action: "count_cancel", revision: count.revision }); }} disabled={locked}>
+                取消這次盤點
+              </button>
+            </>
+          )}
         </div>
       )}
       {showCamera && (

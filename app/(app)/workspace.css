@@ -832,6 +832,9 @@
 .work .box-entry {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  justify-self: start;
+  width: fit-content;
   min-height: 44px;
   padding: 0 1rem;
   border: 1px solid var(--border);
@@ -839,6 +842,51 @@
   background: var(--surface);
   font-weight: 700;
   text-decoration: none;
+}
+.work .summary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.work .summary-actions .scan-action {
+  flex: 1;
+  min-width: 0;
+}
+.work .summary-actions .box-entry {
+  flex: 1;
+  min-height: 48px;
+  background: transparent;
+  border-color: #8ba396;
+  color: white;
+  white-space: nowrap;
+}
+.work .summary-actions :focus-visible {
+  outline-color: white;
+}
+@media (min-width: 700px) and (max-width: 1250px) {
+  .work .summary-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .work .summary-actions .box-entry {
+    width: 100%;
+  }
+}
+.work .box-item-controls {
+  display: grid;
+  gap: .35rem;
+  justify-items: end;
+}
+.work .box-move-form {
+  grid-column: 1 / -1;
+  padding: .75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-3);
+}
+.work .box-move-form .actions {
+  margin-top: 0;
 }
 .work .box-location + .box-location {
   margin-top: 1.25rem;

@@ -42,6 +42,9 @@ const messages: Record<string, string> = {
   BOX_COUNT_CLOSED: "這箱的盤點已結束，請重新核對。",
   BOX_CONFIRM_EMPTY: "請先確認這箱是空箱。",
   BOX_DRAFT_OPEN: "還有箱子正在盤點，請先完成或放棄該箱的暫存。",
+  BOX_REMOVED: "這個箱子已刪除，請返回箱子清單。",
+  BOX_HAS_ITEMS: "這箱還有商品。請先移到其他箱子，再刪除。",
+  BOX_INSUFFICIENT: "來源箱內的件數不足，請核對最新清單。",
   PICK_LIST_REQUIRED: "請先匯入這場活動的備貨清單。",
   PICK_UNKNOWN: "這個條碼未列在本次備貨清單上。",
   EVENT_EXISTS: "這一天已有同名活動，請調整活動名稱或日期。",
@@ -206,8 +209,9 @@ export async function POST(req: Request, ctx: Context) {
     (domain === "packing" && body.data.eventId !== eventId)
   )
     return reply({ error: "操作與所選活動不符。" }, 400);
-  const command = domain === "boxes" ? "warehouse_box_write"
-    : domain === "packing" ? "activity_packing_write"
+  const managingBox = ["rename", "remove", "move"].includes(body.action);
+  const command = domain === "boxes" ? managingBox ? "warehouse_box_manage" : "warehouse_box_write"
+    : domain === "packing" ? managingBox ? "activity_box_manage" : "activity_packing_write"
     : domain === "inventory" ? "warehouse_write"
     : domain === "event" && body.action.startsWith("count_") ? "activity_count_write"
     : "activity_write";
@@ -238,9 +242,9 @@ export async function POST(req: Request, ctx: Context) {
       error.message === "FORBIDDEN" ? 403 : 409,
     );
   }
-  if (error.code === "23505" && domain === "boxes" && body.action === "create")
+  if (error.code === "23505" && domain === "boxes" && ["create", "rename"].includes(body.action))
     return reply({ error: "這個地點已有相同箱號，請選擇清單中的箱子。" }, 409);
-  if (error.code === "23505" && domain === "packing" && body.action === "create")
+  if (error.code === "23505" && domain === "packing" && ["create", "rename"].includes(body.action))
     return reply({ error: "這場活動已有相同箱號，請選擇清單中的箱子。" }, 409);
   if (error.code === "23505")
     return reply(

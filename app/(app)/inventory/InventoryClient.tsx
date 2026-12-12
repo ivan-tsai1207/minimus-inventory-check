@@ -95,11 +95,10 @@ export default function InventoryClient({
             <p className="kicker">台灣倉庫</p>
             <h1>{s ? s.title : "庫存盤點"}</h1>
           </div>
-          {s && <span className="tag live">盤點中</span>}
+          {s ? <span className="tag live">盤點中</span> : <Link className="box-entry" href={boxesPath}>按箱盤點</Link>}
         </header>
       )}
       {notice && <p className="notice" role="status">{notice}</p>}
-      {!camera && <Link className="box-entry" href={boxesPath}>按箱盤點</Link>}
       {!camera && <SaveState {...ws} />}
       {!s ? (
         manage ? (
@@ -148,18 +147,23 @@ export default function InventoryClient({
                   <dd>{review}</dd>
                 </div>
               </dl>
-              {!closing && role !== "viewer" && (
-                <button
-                  className="primary wide scan-action"
-                  disabled={ws.paused}
-                  onClick={() => {
-                    setCamera(true);
-                    setClosing(null);
-                  }}
-                >
-                  <WorkIcon name="scan" />
-                  開始掃碼
-                </button>
+              {!closing && (
+                <div className="summary-actions">
+                  {role !== "viewer" && (
+                    <button
+                      className="primary scan-action"
+                      disabled={ws.paused}
+                      onClick={() => {
+                        setCamera(true);
+                        setClosing(null);
+                      }}
+                    >
+                      <WorkIcon name="scan" />
+                      開始掃碼
+                    </button>
+                  )}
+                  <Link className="box-entry" href={boxesPath}>按箱盤點</Link>
+                </div>
               )}
               {!closing && manage && canFinish && (
                 <button

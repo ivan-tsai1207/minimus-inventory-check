@@ -671,6 +671,15 @@ try {
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(app.base + "/inventory");
+  const scanActions = page.locator(".summary-actions");
+  await scanActions.getByRole("button", { name: "開始掃碼", exact: true }).waitFor();
+  await scanActions.getByRole("link", { name: "按箱盤點", exact: true }).waitFor();
+  if (process.env.TEST_SCREEN_DIR) {
+    await page.locator(".summary").screenshot({ path: join(process.env.TEST_SCREEN_DIR, "box-entry-phone.png") });
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.locator(".summary").screenshot({ path: join(process.env.TEST_SCREEN_DIR, "box-entry-desktop.png") });
+    await page.setViewportSize({ width: 390, height: 844 });
+  }
   await page.getByRole("link", { name: "按箱盤點", exact: true }).click();
   async function addBox(name) {
     await page.getByRole("button", { name: "新增箱子", exact: true }).click();
@@ -768,7 +777,7 @@ try {
   const names = Array.from({ length: 20 }, (_, index) => "BOX-" + String(index + 1).padStart(3, "0"));
   const extra = new Map();
   for (const name of names.slice(2)) extra.set(name, await createBoxFixture(name));
-  await createBoxFixture("BOX-NEW", false);
+  const emptyBox = await createBoxFixture("BOX-NEW", false);
   await page.goto(app.base + "/inventory/boxes");
   await page.getByRole("button", { name: "批次列印 QR 標籤", exact: true }).click();
   assert.equal(await page.getByRole("checkbox", { name: "BOX-NEW · ZENLET", exact: true }).isDisabled(), true);
@@ -816,6 +825,33 @@ try {
   await page.getByText("已選 0 箱", { exact: true }).waitFor();
   console.log("PASS batch labels: selective and all, 10/20 A4 pagination, label names and QR targets.");
 
+  await page.goto(mixedUrl);
+  await page.getByRole("button", { name: "箱子設定", exact: true }).click();
+  const settings = page.getByRole("region", { name: "箱子設定" });
+  assert.equal(await settings.getByRole("button", { name: "刪除箱子", exact: true }).isDisabled(), true);
+  await settings.getByLabel("編輯外箱名稱").fill("BOX-001A");
+  await settings.getByRole("button", { name: "儲存名稱", exact: true }).click();
+  await page.getByRole("heading", { name: "BOX-001A", exact: true }).waitFor();
+  assert.equal(new URL(page.url()).pathname, new URL(mixedUrl).pathname);
+  const coatInBox = page.locator(".box-items li").filter({ hasText: "測試外套" });
+  await coatInBox.getByRole("button", { name: /^移到其他箱/ }).click();
+  await page.getByLabel("移入箱子").selectOption(extra.get("BOX-003"));
+  await page.getByLabel("移動件數").fill("1");
+  await page.getByRole("button", { name: "確認移箱", exact: true }).click();
+  await page.getByText("商品已移到目標箱。", { exact: true }).waitFor();
+  await page.getByText("1 個品項 · 1 件", { exact: true }).waitFor();
+  const movedInto = (await (await ctx.request.get(app.base + "/api/workspace/boxes?boxId=" + extra.get("BOX-003"))).json()).data;
+  assert.equal(movedInto.confirmed.items[0].product_id, photoSku);
+  assert.equal(movedInto.confirmed.items[0].qty, 1);
+  const afterMove = (await (await ctx.request.get(app.base + "/api/workspace/inventory")).json()).data;
+  assert.deepEqual(afterMove.rows.map(({qty, box_qty}) => [qty, box_qty]), [[2, 2], [1, 1]]);
+  await page.goto(app.base + "/inventory/boxes/" + emptyBox);
+  await page.getByRole("button", { name: "箱子設定", exact: true }).click();
+  await settings.getByRole("button", { name: "刪除箱子", exact: true }).click();
+  await settings.getByRole("button", { name: "確認刪除", exact: true }).click();
+  await page.waitForURL("**/inventory/boxes");
+  assert.equal((await (await ctx.request.get(app.base + "/api/workspace/boxes?boxId=" + emptyBox)).json()).data.box, null);
+
   await page.goto(app.base + "/event/2");
   await page.getByRole("link", { name: "備貨清單與裝箱", exact: true }).click();
   await page.getByRole("button", { name: "匯入備貨清單", exact: true }).click();
@@ -858,6 +894,25 @@ try {
   assert.equal((await packingRead.json()).data.box, null);
   assert.deepEqual((await (await ctx.request.get(app.base + "/api/workspace/event?eventId=2")).json()).data.movements, []);
   console.log("PASS event packing: CSV, event-specific box scanning, remaining quantities, photo and QR.");
+  await printed.getByRole("button", { name: "關閉預覽" }).click();
+  await page.getByRole("button", { name: "新增箱子", exact: true }).click();
+  await page.getByLabel("外箱名稱").fill("活動箱-02");
+  await page.getByRole("button", { name: "建立箱子", exact: true }).click();
+  await page.getByRole("heading", { name: "活動箱-02", exact: true }).waitFor();
+  const activityTarget = new URL(page.url()).pathname.split("/").at(-1);
+  await page.goto(packingUrl);
+  await page.getByRole("button", { name: "箱子設定", exact: true }).click();
+  await settings.getByLabel("編輯外箱名稱").fill("活動箱-01A");
+  await settings.getByRole("button", { name: "儲存名稱", exact: true }).click();
+  await page.getByRole("heading", { name: "活動箱-01A", exact: true }).waitFor();
+  await coatInBox.getByRole("button", { name: /^移到其他箱/ }).click();
+  await page.getByLabel("移入箱子").selectOption(activityTarget);
+  await page.getByRole("button", { name: "確認移箱", exact: true }).click();
+  await page.getByText("商品已移到目標箱。", { exact: true }).waitFor();
+  await page.getByText("1 個品項 · 1 件", { exact: true }).waitFor();
+  await page.getByRole("link", { name: "返回箱子清單", exact: true }).click();
+  await planCoat.getByText("已裝箱 1 件", { exact: true }).waitFor();
+  console.log("PASS box management: grouped entry, rename with stable QR, move without changing totals, and remove empty box.");
   assert.deepEqual(jsErrors, []);
   console.log(
     "PASS popup flow: separate ledger, Japanese return, export, archive; 375/390/768 px layouts.",

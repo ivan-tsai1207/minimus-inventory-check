@@ -21,6 +21,7 @@ export type WarehouseBox = {
   id: string;
   location?: (typeof stockLocations)[number];
   label: string;
+  revision: number;
   confirmed_at: string | null;
   progress: "draft" | "confirmed" | "pending";
 };
@@ -40,6 +41,7 @@ export type BoxSnapshot = {
   box: WarehouseBox | null;
   draft: BoxCount | null;
   confirmed: BoxCount | null;
+  targets?: WarehouseBox[] | null;
   event?: { id: number; name: string; archived_at: string | null };
   plan?: { version: number; imported_at: string } | null;
   checklist?: (BoxItem & { expected: number | null })[];

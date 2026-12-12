@@ -39,6 +39,8 @@ npm run inventory:local -- --data-dir .local-inventory/warehouse
 
 箱子清單可勾選已確認的外箱，將 QR 標籤合併排在 A4 上，每頁最多 12 張。各場活動的「備貨清單與裝箱」可匯入 Google 試算表、Excel 或 CSV。清單至少提供商品 ID、品名和預計帶出件數，可另外提供顏色、尺寸和條碼。完成各箱後，清單會加總已裝箱件數和待補件數。
 
+打開箱子可在「箱子設定」改名或刪除空箱。商品可選「移到其他箱」，選擇目標箱與件數後確認。移箱會更新兩邊箱內清單，並保留原先已盤點或已裝箱的總件數。
+
 ## 測試及審查
 
 ```sh
@@ -76,5 +78,6 @@ TEST_ENGINE=webkit npm run test:mobile
 6. `supabase/migrations/2026121206_restore_uncounted.sql` 支援兩種盤點的單品恢復未盤點、版本檢查與操作紀錄。
 7. `supabase/migrations/2026121207_warehouse_boxes.sql` 保存箱號、箱內盤點暫存和已確認的箱內清單。
 8. `supabase/migrations/2026121208_activity_packing.sql` 按活動保存備貨清單、外箱名稱及裝箱件數。
+9. `supabase/migrations/2026121209_box_management.sql` 增加日常與活動的箱名、空箱移除與箱內商品移動。
 
 正式發布前先在測試庫驗證遷移及備份還原。請 Claude 檢查同一提交，並以實體 iPhone Safari、真實吊牌驗收同款五件、交錯掃碼、斷線重開、拒絕鏡頭、鎖屏與切換 App，記錄型號及 iOS 版本。確認後再遷移正式庫並發布相符的網站版本。

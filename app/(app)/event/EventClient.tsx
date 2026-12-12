@@ -94,10 +94,10 @@ export default function EventClient({
           {event.archived_at ? "已封存" : "進行中"}
         </span>
       </header>
-      <Link className="box-entry" href={eventBoxesPath(event.id)}>備貨清單與裝箱</Link>
       <SaveState {...ws} />
-      {(write || event.stock_count) && (
+      {write || event.stock_count ? (
         <EventStockCount
+          boxesHref={eventBoxesPath(event.id)}
           count={event.stock_count}
           write={write}
           send={ws.send}
@@ -106,6 +106,8 @@ export default function EventClient({
           saveStatus={ws}
           onStart={() => setLookupOpen(false)}
         />
+      ) : (
+        <div className="actions"><Link className="box-entry" href={eventBoxesPath(event.id)}>備貨清單與裝箱</Link></div>
       )}
       {manage && write && editing !== null && (
         <section className="panel">

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { boxesPath, boxTotal, eventBoxesPath, type BoxSnapshot } from "@/lib/warehouse/boxes";
 import { taipei, type Count, type ProductIdentity } from "@/lib/warehouse/model";
@@ -10,6 +11,7 @@ import { ProductTitle } from "../../components/CountRows";
 import { ProductPhotoDialog } from "../../components/ProductPhoto";
 import SaveState from "../../components/SaveState";
 import BoxLabel from "./BoxLabel";
+import { BoxSettings, MoveBoxItem } from "./BoxManagement";
 
 export default function BoxDetail({ id, actor, initial, inventory, writable }: {
   id: string;
@@ -19,6 +21,7 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
   writable: boolean;
 }) {
   const eventId = initial.event?.id;
+  const router = useRouter();
   const ws = useWorkspace(eventId ? "packing" : "boxes", actor, initial, eventId ?? id, eventId ? id : undefined);
   const { box, session, draft, confirmed } = ws.data;
   const back = eventId ? eventBoxesPath(eventId) : boxesPath;
@@ -29,6 +32,8 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
   const [notice, setNotice] = useState("");
   const [confirmation, setConfirmation] = useState<"finish" | "discard" | null>(null);
   const [label, setLabel] = useState(false);
+  const [settings, setSettings] = useState(false);
+  const [moving, setMoving] = useState<string | null>(null);
   const [photo, setPhoto] = useState<ProductIdentity | null>(null);
   const boxLabel = useMemo(() => box ? [box] : [], [box]);
 
@@ -41,6 +46,8 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
     return result;
   }, [inventory, ws.data.catalog]);
   const readyToCount = !!session && writable && (eventId || inventory?.id === session);
+  const canManage = writable && !ws.data.event?.archived_at;
+  const targets = ws.data.targets ?? [];
   const active = counting && draft && readyToCount ? draft : null;
   const recent = active?.items.find((item) => item.id === last);
 
@@ -48,9 +55,21 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
     setNotice("");
     if (draft || await ws.send("begin", { session, box: id })) {
       setLabel(false);
+      setSettings(false);
+      setMoving(null);
       setCounting(true);
       setCamera(true);
     }
+  }
+
+  async function manage(action: string, data: Record<string, unknown>) {
+    setNotice("");
+    const saved = await ws.send(action, { box: id, ...data });
+    if (saved) {
+      if (action === "remove") router.replace(back);
+      else setNotice(action === "rename" ? "外箱名稱已更新。" : "商品已移到目標箱。");
+    }
+    return saved;
   }
 
   async function modify(action: string, fields: Record<string, unknown>) {
@@ -88,10 +107,16 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
       <Link className="work-link" href={back}>返回箱子清單</Link>
       <header className="page-head">
         <div><p className="kicker">{ws.data.event?.name ?? box.location}</p><h1>{box.label}</h1></div>
-        {active && <span className="tag live">盤點中</span>}
+        {active ? <span className="tag live">盤點中</span> : canManage && !settings && (
+          <button disabled={ws.locked} onClick={() => { setMoving(null); setLabel(false); setSettings(true); }}>箱子設定</button>
+        )}
       </header>
       {notice && <p className="notice" role="status">{notice}</p>}
       <SaveState {...ws} />
+      {settings && canManage && (
+        <BoxSettings box={box} hasItems={!!confirmed?.items.length} hasDraft={!!draft}
+          locked={ws.locked} send={manage} onClose={() => setSettings(false)} />
+      )}
       {active ? (
         <>
           {camera && (
@@ -169,9 +194,28 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
               {!confirmed.items.length && <p>上次確認為空箱。</p>}
               <ul className="box-items">
                 {confirmed.items.map((item) => (
-                  <li key={item.id}><ProductTitle row={item} onPhotoOpen={setPhoto} /><strong>{item.qty} 件</strong></li>
+                  <li key={item.id}>
+                    <ProductTitle row={item} onPhotoOpen={setPhoto} />
+                    <div className="box-item-controls">
+                      <strong>{item.qty} 件</strong>
+                      {canManage && !draft && !settings && targets.length > 0 && moving !== item.id && (
+                        <button disabled={ws.locked || !!moving}
+                          aria-label={"移到其他箱 · " + item.product_name + " · " + item.product_id}
+                          onClick={() => { setLabel(false); setMoving(item.id); }}>
+                          移到其他箱
+                        </button>
+                      )}
+                    </div>
+                    {moving === item.id && canManage && !draft && (
+                      <MoveBoxItem item={item} box={box} targets={targets} locked={ws.locked}
+                        send={manage} onClose={() => setMoving(null)} />
+                    )}
+                  </li>
                 ))}
               </ul>
+              {canManage && !draft && confirmed.items.length > 0 && !targets.length && (
+                <p className="muted">新增另一個箱子，或完成目標箱暫存後，即可移箱。</p>
+              )}
             </>
           ) : <p className="muted">完成第一次盤點後，這裡會顯示箱內商品。</p>}
           {writable && !session && !ws.data.event?.archived_at && (
@@ -179,12 +223,12 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
           )}
           {writable && session && !readyToCount && <p className="notice">盤點清單已更新，請重新整理後開始掃碼。</p>}
           <div className="actions">
-            {readyToCount && (
+            {readyToCount && !settings && !moving && (
               <button className="primary" disabled={ws.locked} onClick={() => void start()}>
                 {draft ? "繼續盤這箱" : confirmed ? "重新盤這箱" : "開始盤這箱"}
               </button>
             )}
-            {confirmed && !label && <button onClick={() => setLabel(true)}>列印 QR 標籤</button>}
+            {confirmed && !label && !settings && !moving && <button onClick={() => setLabel(true)}>列印 QR 標籤</button>}
           </div>
         </section>
       )}
