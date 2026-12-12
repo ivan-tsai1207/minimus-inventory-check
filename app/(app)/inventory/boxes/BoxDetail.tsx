@@ -50,6 +50,7 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
     return result;
   }, [inventory, data.catalog]);
   const readyToCount = !!session && writable && (eventId || inventory?.id === session);
+  const canResume = !eventId && box?.progress === "confirmed";
   const canManage = writable && !data.event?.archived_at;
   const targets = data.targets ?? [];
   const active = counting && draft && readyToCount ? draft : null;
@@ -57,7 +58,11 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
 
   async function start() {
     setNotice("");
-    if (draft || await ws.send("begin", { session, box: id })) {
+    if (draft || await ws.send(canResume ? "resume" : "begin", {
+      session,
+      box: id,
+      ...(canResume && box ? { version: box.revision } : {}),
+    })) {
       setLabel(false);
       setSettings(false);
       setMoving(null);
@@ -134,7 +139,8 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
       {active ? (
         <>
           {camera && (
-            <Camera requireClear paused={ws.paused || !!unknown || !!photo || !!confirmation || picking}
+            <Camera requireClear waitForClearOnOpen={!eventId && (active.items.length > 0 || !!last)}
+              paused={ws.paused || !!unknown || !!photo || !!confirmation || picking}
               onCode={scan} onClose={() => { setCamera(false); setUnknown(""); setPicking(false); }}>
               {pickupNotice && <p className="notice" role="status">{pickupNotice}</p>}
               {recent && (
@@ -242,7 +248,7 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
           <div className="actions">
             {readyToCount && !settings && !moving && (
               <button className="primary" disabled={ws.locked} onClick={() => void start()}>
-                {draft ? "繼續盤這箱" : confirmed ? "重新盤這箱" : "開始盤這箱"}
+                {draft || canResume ? "繼續盤這箱" : eventId && confirmed ? "重新盤這箱" : "開始盤這箱"}
               </button>
             )}
             {confirmed && !label && !settings && !moving && <button onClick={() => setLabel(true)}>列印 QR 標籤</button>}

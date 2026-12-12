@@ -139,6 +139,18 @@ test("活動掃碼先移開吊牌，短暫反光或讀到旁邊條碼都不多�
   assert.equal(gate("A", 600), false);
   for (const now of [700, 950, 1200]) assert.equal(gate(null, now), false);
   assert.equal(gate("A", 1230), false);
-  for (const now of [1400, 1800, 2200]) assert.equal(gate(null, now), false);
-  assert.equal(gate("B", 2300), true);
+  for (const now of [1400, 1750, 2100, 2450]) assert.equal(gate(null, now), false);
+  assert.equal(gate("B", 2500), true);
+});
+
+test("重開鏡頭或畫面暫停時，同一吊牌必須移開才可再計一次", () => {
+  const gate = presentationGate(undefined, true, true);
+  assert.equal(gate("A", 0), false);
+  for (const now of [10, 300, 700, 3000]) assert.equal(gate(null, now), false);
+  assert.equal(gate("A", 3020), false, "paused time is not clear video");
+  for (const now of [3200, 3500, 3800, 4200]) assert.equal(gate(null, now), false);
+  assert.equal(gate("A", 4350), true);
+  assert.equal(gate("A", 9000), false);
+  for (const now of [9200, 9550, 9900, 10200]) assert.equal(gate(null, now), false);
+  assert.equal(gate("A", 10300), true, "the second piece can share the same barcode");
 });

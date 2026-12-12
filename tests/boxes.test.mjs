@@ -86,3 +86,52 @@ test("箱內盤點暫存、重盤、跨箱加總、空箱、權限與舊盤點�
     await db.close();
   }
 });
+
+test("續盤帶入本輪已確認件數，重送不重複帶入，完成只記差額", async () => {
+  const db = await database();
+  try {
+    const stock = async () => (await db.query("select warehouse_snapshot() v")).rows[0].v;
+    const snapshot = async (box) => (await db.query("select warehouse_box_snapshot($1) v", [box])).rows[0].v;
+    const write = async (action, data, key = crypto.randomUUID()) =>
+      (await db.query("select warehouse_box_write($1,$2,$3) v", [key, action, JSON.stringify(data)])).rows[0].v;
+    const baseline = {
+      title: "續盤測試", source: "fixture", asOf: "2026-12-12T00:00:00Z", mapping: {},
+      items: [{ id: "A", name: "外套", expected: 2 }],
+    };
+    const { session } = await command(db, "inventory", "start", baseline);
+    const row = (await stock()).rows[0].id;
+    const { box } = await write("create", { location: "ZENLET", label: "BOX-001" });
+    const original = { session, ...(await write("begin", { session, box })) };
+    await write("scan", { ...original, row, code: "A" });
+    await write("finish", { ...original, version: 1 });
+
+    const resume = { session, box, version: (await snapshot(box)).box.revision };
+    const key = crypto.randomUUID();
+    const continued = { session, ...(await write("resume", resume, key)) };
+    assert.equal((await stock()).rows[0].box_qty, 1);
+    assert.equal((await snapshot(box)).draft.items[0].qty, 1);
+    await write("scan", { ...continued, row, code: "A" });
+    assert.equal((await write("resume", resume, key)).count, continued.count);
+    assert.equal((await write("resume", resume)).count, continued.count);
+    assert.equal((await snapshot(box)).draft.items[0].qty, 2);
+    await write("discard", { ...continued, version: 1 });
+    assert.equal((await snapshot(box)).confirmed.items[0].qty, 1);
+
+    const nextDraft = { session, ...(await write("resume", resume)) };
+    await write("scan", { ...nextDraft, row, code: "A" });
+    await write("finish", { ...nextDraft, version: 1 });
+    assert.equal((await snapshot(box)).confirmed.items[0].qty, 2);
+    assert.equal((await stock()).rows[0].box_qty, 2);
+    await assert.rejects(write("resume", resume), /STALE/);
+
+    await command(db, "inventory", "finish", { session, version: (await stock()).revision });
+    const { session: nextSession } = await command(db, "inventory", "start", baseline);
+    await assert.rejects(write("resume", {
+      session: nextSession, box, version: (await snapshot(box)).box.revision,
+    }), /STALE/);
+    await write("begin", { session: nextSession, box });
+    assert.deepEqual((await snapshot(box)).draft.items, []);
+  } finally {
+    await db.close();
+  }
+});

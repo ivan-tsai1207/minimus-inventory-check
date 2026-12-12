@@ -69,19 +69,21 @@ export default function Camera({
   children,
   onClose,
   requireClear = false,
+  waitForClearOnOpen = false,
 }: {
   onCode: (code: string) => void;
   paused: boolean;
   children?: React.ReactNode;
   onClose: () => void;
   requireClear?: boolean;
+  waitForClearOnOpen?: boolean;
 }) {
   const section = useRef<HTMLElement>(null),
     video = useRef<HTMLVideoElement>(null),
     onRead = useRef(onCode),
     hold = useRef(paused);
-  const [tagHeld, setTagHeld] = useState(false);
-  const gate = useRef(presentationGate(setTagHeld, requireClear));
+  const [tagHeld, setTagHeld] = useState(waitForClearOnOpen);
+  const [accept] = useState(() => presentationGate(setTagHeld, requireClear, waitForClearOnOpen));
   const [enabled, setEnabled] = useState(true),
     [hint, setHint] = useState("正在開啟後鏡頭…"),
     [manual, setManual] = useState("");
@@ -107,8 +109,7 @@ export default function Camera({
     let ended = false,
       stream: MediaStream | undefined,
       timer: ReturnType<typeof setTimeout> | undefined;
-    const player = video.current!,
-      accept = gate.current;
+    const player = video.current!;
     async function start() {
       let phase = "camera";
       try {
@@ -146,6 +147,7 @@ export default function Camera({
           .getContext("2d", { willReadFrequently: true });
         if (!ctx || !rotated) throw Error();
         let angleIndex = 0;
+        let lastVideoTime = -1;
         const track = stream.getVideoTracks()[0];
         track.onended = () => {
           if (!ended) {
@@ -158,10 +160,12 @@ export default function Camera({
           if (ended) return;
           if (
             player.readyState >= 2 &&
+            player.currentTime !== lastVideoTime &&
             !hold.current &&
             !document.hidden &&
             drawViewfinder(player, ctx!)
           ) {
+            lastVideoTime = player.currentTime;
             let code: string | null = null;
             try {
               const degrees = readingAngles[angleIndex];
@@ -205,7 +209,7 @@ export default function Camera({
       stream?.getTracks().forEach((t) => t.stop());
       player.srcObject = null;
     };
-  }, [enabled]);
+  }, [enabled, accept]);
   return (
     <section ref={section} className="panel camera" aria-label="手機掃碼">
       <div className="bar">
@@ -222,7 +226,7 @@ export default function Camera({
           ? "掃碼已暫停，請先處理下方提示。"
           : enabled
             ? tagHeld && hint === readyHint
-              ? "已辨識這張吊牌。移開後，可再掃同款。"
+              ? "移開吊牌，再掃下一件。"
               : hint
             : hint.startsWith("無法")
               ? hint
