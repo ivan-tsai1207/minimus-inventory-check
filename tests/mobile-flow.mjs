@@ -6,6 +6,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium, webkit, devices } from "playwright-core";
 import { localApp } from "./local-app.mjs";
+import { command } from "./database.mjs";
 const xlsx = createRequire(import.meta.url)("xlsx");
 const photoSku = "000012345678901234";
 // A portrait WebP, like a full-length photo of trousers.
@@ -661,6 +662,93 @@ try {
       "overflow at " + width,
     );
   }
+  await command(app.db, "inventory", "start", {
+    title: "箱碼試盤", source: "fixture", asOf: "2026-12-12T00:00:00Z", mapping: {},
+    items: [
+      { id: photoSku, name: "測試外套", color: "BK", size: "M", barcode: "5901234123457", expected: 2 },
+      { id: "000012345678901235", name: "測試襯衫", color: "WH", size: "L", barcode: "4006381333931", expected: 1 },
+    ],
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(app.base + "/inventory");
+  await page.getByRole("link", { name: "按箱盤點", exact: true }).click();
+  async function addBox(name) {
+    await page.getByRole("button", { name: "新增箱子", exact: true }).click();
+    await page.getByLabel("外箱名稱").fill(name);
+    await page.getByLabel("存放地點").selectOption("ZENLET");
+    await page.getByRole("button", { name: "建立箱子" }).click();
+    await page.getByRole("heading", { name, exact: true }).waitFor();
+    await page.evaluate(installCamera);
+    await page.getByRole("button", { name: "開始盤這箱", exact: true }).click();
+    await page.getByText(cameraReady, { exact: true }).waitFor();
+  }
+  async function scanBoxTag(code, qty) {
+    await page.evaluate((tag) => { window.testTag = tag; }, code);
+    await page.locator(".recent").getByText("本箱已儲存 " + qty + " 件", { exact: true }).waitFor();
+    await page.evaluate(() => { window.testTag = ""; });
+    await page.getByText(cameraReady, { exact: true }).waitFor();
+  }
+  async function finishBox() {
+    await page.getByRole("button", { name: "完成這箱", exact: true }).click();
+    await page.getByRole("button", { name: "確認完成這箱", exact: true }).click();
+    await page.getByRole("heading", { name: "箱內清單", exact: true }).waitFor();
+  }
+  await addBox("BOX-001");
+  await scanBoxTag("5901234123457", 1);
+  await scanBoxTag("4006381333931", 1);
+  await finishBox();
+  await page.getByText("2 個品項 · 2 件", { exact: true }).waitFor();
+  const mixedUrl = page.url();
+  await page.getByRole("button", { name: "列印 QR 標籤" }).click();
+  const printed = page.getByRole("region", { name: "QR 標籤預覽" });
+  const qr = printed.getByRole("img", { name: "開啟箱內清單的 QR Code" });
+  const qrSource = await qr.getAttribute("src");
+  const printedBox = printed.locator("figcaption strong").getByText("BOX-001", { exact: true });
+  const qrBounds = await qr.boundingBox();
+  assert.ok(qrBounds.y + qrBounds.height <= (await printedBox.boundingBox()).y, "box name is below the QR");
+  const requireBox = createRequire(import.meta.url);
+  const { PNG } = requireBox("pngjs");
+  const { QRCodeReader, BinaryBitmap, HybridBinarizer, RGBLuminanceSource } = requireBox("@zxing/library");
+  const rendered = PNG.sync.read(Buffer.from(qrSource.split(",")[1], "base64"));
+  const luminance = Uint8ClampedArray.from({ length: rendered.width * rendered.height },
+    (_, i) => rendered.data[4 * i]);
+  const bitmap = new BinaryBitmap(new HybridBinarizer(new RGBLuminanceSource(luminance, rendered.width, rendered.height)));
+  assert.equal(new QRCodeReader().decode(bitmap).getText(), mixedUrl);
+  await page.evaluate(() => { window.print = () => { window.didPrintBox = true; }; });
+  await printed.getByRole("button", { name: "列印", exact: true }).click();
+  assert.equal(await page.evaluate(() => window.didPrintBox), true);
+  await page.emulateMedia({ media: "print" });
+  assert.equal(await printedBox.isVisible(), true);
+  assert.equal(await page.getByRole("heading", { name: "箱內清單", exact: true }).isVisible(), false);
+  if (process.env.TEST_SCREEN_DIR)
+    await printed.screenshot({ path: join(process.env.TEST_SCREEN_DIR, "box-label.png") });
+  await page.emulateMedia({ media: null });
+  await page.getByRole("link", { name: "返回箱子清單" }).click();
+
+  await addBox("BOX-002");
+  await scanBoxTag("5901234123457", 1);
+  await scanBoxTag("5901234123457", 2);
+  await page.getByRole("button", { name: /減 1 件 · 測試外套/ }).click();
+  await page.getByText("1 個品項 · 1 件", { exact: true }).waitFor();
+  await finishBox();
+  await page.getByText("1 個品項 · 1 件", { exact: true }).waitFor();
+  const tally = (await (await ctx.request.get(app.base + "/api/workspace/inventory")).json()).data;
+  assert.deepEqual(tally.rows.map(({qty, box_qty}) => [qty, box_qty]), [[2, 2], [1, 1]]);
+
+  const other = await browser.newContext({ ...devices["iPhone 13"], defaultBrowserType: undefined });
+  const qrPage = await other.newPage();
+  await qrPage.goto(mixedUrl);
+  assert.equal(new URL(qrPage.url()).searchParams.get("next"), new URL(mixedUrl).pathname);
+  await qrPage.getByLabel("帳號 / Email").fill(app.email);
+  await qrPage.getByLabel("密碼", { exact: true }).fill(app.password);
+  await qrPage.getByRole("button", { name: "登入", exact: true }).click();
+  await qrPage.waitForURL(mixedUrl);
+  await qrPage.getByText("2 個品項 · 2 件", { exact: true }).waitFor();
+  await qrPage.getByText("BK ／ M", { exact: true }).waitFor();
+  await qrPage.getByText("WH ／ L", { exact: true }).waitFor();
+  await checkThumbnail(qrPage.getByRole("button", { name: /查看商品照片 · 測試外套/ }));
+  await other.close();
+  console.log("PASS boxes: mixed and single SKU, totals, print layout, real QR decode and login return.");
   assert.deepEqual(jsErrors, []);
   console.log(
     "PASS popup flow: separate ledger, Japanese return, export, archive; 375/390/768 px layouts.",

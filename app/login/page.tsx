@@ -6,6 +6,7 @@ import Link from "next/link";
 import AuthPanel from "@/app/components/AuthPanel";
 import { createClient } from "@/lib/supabase/client";
 import { lookupEmailByUsername } from "./actions";
+import { boxLoginDestination } from "@/lib/warehouse/boxes";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -42,7 +43,7 @@ export default function LoginPage() {
         return;
       }
 
-      router.replace("/inventory");
+      router.replace(boxLoginDestination(new URLSearchParams(window.location.search).get("next")));
     } catch {
       setError("登入時發生錯誤，請稍後再試。");
       setLoading(false);

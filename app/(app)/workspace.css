@@ -828,3 +828,117 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+
+.work .box-entry {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 1rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  font-weight: 700;
+  text-decoration: none;
+}
+.work .box-location + .box-location {
+  margin-top: 1.25rem;
+}
+.work .box-location h3 {
+  margin-bottom: .5rem;
+}
+.work :is(.box-list, .box-items) {
+  padding: 0;
+  margin: .75rem 0;
+  list-style: none;
+}
+.work .box-list a {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-height: 60px;
+  align-items: center;
+  gap: .25rem 1rem;
+  padding: .65rem .5rem;
+  border-bottom: 1px solid var(--border);
+  text-decoration: none;
+}
+.work .box-list small {
+  grid-column: 1 / -1;
+}
+.work .box-items li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .75rem;
+  align-items: center;
+  padding: .75rem 0;
+  border-top: 1px solid var(--border);
+}
+.work .box-items .product-heading {
+  overflow-wrap: anywhere;
+}
+.work .box-items li > strong,
+.work .box-item-qty {
+  text-align: right;
+  white-space: nowrap;
+}
+.work .box-item-qty button {
+  display: block;
+  margin-top: .3rem;
+}
+.box-label {
+  width: fit-content;
+  max-width: 100%;
+  margin: 1rem auto 0;
+  padding: 10px 20px 16px;
+  color: #000;
+  background: #fff;
+  border: 1px solid #000;
+  border-radius: 4px;
+  text-align: center;
+}
+.box-label img {
+  display: block;
+  margin: 0 auto;
+  width: 160px;
+  max-width: 100%;
+  height: auto;
+}
+.box-label figcaption {
+  display: grid;
+  gap: 2px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.box-label figcaption strong {
+  font-size: 1.65rem;
+}
+.box-label figcaption span {
+  font-size: 0.9rem;
+}
+@media print {
+  body:has(.box-print-label) .workspace {
+    display: block;
+    background: #fff;
+  }
+  body:has(.box-print-label) .workspace > :not(.box-detail),
+  .box-detail:has(.box-print-label) > :not(.box-print-label),
+  .box-print-label > :not(.box-label) {
+    display: none !important;
+  }
+  .work.box-detail,
+  .work .box-print-label {
+    display: block;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-height: 0;
+    box-shadow: none;
+  }
+  .box-label {
+    margin: 0;
+    width: 65mm;
+    break-inside: avoid;
+  }
+  .box-label img {
+    width: 38mm;
+  }
+}

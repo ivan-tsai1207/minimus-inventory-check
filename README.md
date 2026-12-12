@@ -35,6 +35,8 @@ npm run inventory:local -- --data-dir .local-inventory/warehouse
 
 日常盤點的「修改數量或備註」及活動盤點的「修改實盤」都可選「恢復未盤點」。確認後只撤銷該品項本輪的實盤件數，操作會記入紀錄。
 
+日常盤點的「按箱盤點」可新增或選擇現有箱子。逐件掃吊牌後選「完成這箱」，箱內件數會納入本輪實盤。重盤同一箱會更新該箱在本輪的件數。箱內商品請從同一箱的盤點畫面掃入。完成後可列印 QR 標籤，外箱名稱會印在 QR Code 正下方。登入後掃箱碼可查看最近確認的箱內清單。
+
 ## 測試及審查
 
 ```sh
@@ -70,5 +72,6 @@ TEST_ENGINE=webkit npm run test:mobile
 4. `supabase/migrations/2026121204_product_photos.sql` 依完整商品 ID 保存已核對的照片對應。商品原圖與私有匯入檔保存在版本庫以外，網站透過啟用成員的登入權限提供縮圖。
 5. `supabase/migrations/2026121205_event_counts.sql` 保存各場活動的盤點快照、實盤件數與進度。盤點結果獨立於來貨、移動與歸還台帳。
 6. `supabase/migrations/2026121206_restore_uncounted.sql` 支援兩種盤點的單品恢復未盤點、版本檢查與操作紀錄。
+7. `supabase/migrations/2026121207_warehouse_boxes.sql` 保存箱號、箱內盤點暫存和已確認的箱內清單。
 
 正式發布前先在測試庫驗證遷移及備份還原。請 Claude 檢查同一提交，並以實體 iPhone Safari、真實吊牌驗收同款五件、交錯掃碼、斷線重開、拒絕鏡頭、鎖屏與切換 App，記錄型號及 iOS 版本。確認後再遷移正式庫並發布相符的網站版本。

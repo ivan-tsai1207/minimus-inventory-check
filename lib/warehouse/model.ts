@@ -6,7 +6,9 @@ export type CountRow = Omit<InventoryRow, "expected_qty"> & {
   version: number;
   codes: string[];
   photo_version?: string | null;
+  box_qty?: number;
 };
+export type ProductIdentity = Pick<CountRow, "product_id" | "product_name" | "color" | "size" | "photo_version">;
 export type Count = {
   id: string;
   title: string;

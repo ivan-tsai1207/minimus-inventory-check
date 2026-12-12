@@ -18,14 +18,12 @@ export function useWorkspace<T>(
   domain: Domain,
   actor: string,
   initial: T,
-  eventId?: number,
+  scopeId?: number | string,
 ) {
   const url = "/api/workspace/" + domain;
   // Keep the original event's key to recover writes saved by earlier clients.
   const scope =
-    domain === "event" && eventId && eventId !== 1
-      ? "event-" + eventId
-      : domain;
+    scopeId && !(domain === "event" && scopeId === 1) ? domain + "-" + scopeId : domain;
   const prefix = "minimus:pending:v1:" + actor + ":" + scope + ":";
   const [data, setData] = useState(initial),
     [message, setMessage] = useState(""),
@@ -47,8 +45,8 @@ export function useWorkspace<T>(
       const timeout = setTimeout(() => controller.abort(), 25000);
       try {
         const target = new URL(url + suffix, window.location.origin);
-        if (eventId !== undefined)
-          target.searchParams.set("eventId", String(eventId));
+        if (scopeId !== undefined)
+          target.searchParams.set(domain === "boxes" ? "boxId" : "eventId", String(scopeId));
         const res = await fetch(target, {
           cache: "no-store",
           signal: controller.signal,
@@ -64,7 +62,7 @@ export function useWorkspace<T>(
         clearTimeout(timeout);
       }
     },
-    [url, eventId],
+    [url, domain, scopeId],
   );
   const refresh = useCallback(async () => {
     const ticket = ++generation.current;
@@ -198,7 +196,7 @@ export function useWorkspace<T>(
       const item = {
         key: crypto.randomUUID(),
         action,
-        data: eventId === undefined ? data : { ...data, eventId },
+        data: domain === "event" ? { ...data, eventId: scopeId } : data,
         order: performance.timeOrigin + performance.now(),
       };
       try {
@@ -216,7 +214,7 @@ export function useWorkspace<T>(
         void drain();
       });
     },
-    [prefix, drain, ready, eventId],
+    [prefix, drain, ready, domain, scopeId],
   );
   return {
     data,

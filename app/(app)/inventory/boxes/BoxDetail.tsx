@@ -1,0 +1,190 @@
+"use client";
+
+import Link from "next/link";
+import { useMemo, useState } from "react";
+import { boxesPath, boxTotal, type BoxSnapshot } from "@/lib/warehouse/boxes";
+import { taipei, type Count, type ProductIdentity } from "@/lib/warehouse/model";
+import { useWorkspace } from "@/lib/warehouse/useWorkspace";
+import Camera from "../../components/Camera";
+import { ProductTitle } from "../../components/CountRows";
+import { ProductPhotoDialog } from "../../components/ProductPhoto";
+import SaveState from "../../components/SaveState";
+import BoxLabel from "./BoxLabel";
+
+export default function BoxDetail({ id, actor, initial, inventory, writable }: {
+  id: string;
+  actor: string;
+  initial: BoxSnapshot;
+  inventory: Count | null;
+  writable: boolean;
+}) {
+  const ws = useWorkspace("boxes", actor, initial, id);
+  const { box, session, draft, confirmed } = ws.data;
+  const [counting, setCounting] = useState(false);
+  const [camera, setCamera] = useState(false);
+  const [last, setLast] = useState("");
+  const [unknown, setUnknown] = useState("");
+  const [notice, setNotice] = useState("");
+  const [confirmation, setConfirmation] = useState<"finish" | "discard" | null>(null);
+  const [label, setLabel] = useState(false);
+  const [photo, setPhoto] = useState<ProductIdentity | null>(null);
+
+  const catalog = useMemo(() => {
+    const result = new Map<string, string>();
+    for (const row of inventory?.rows ?? []) {
+      result.set(row.product_id, row.id);
+      for (const code of row.codes) result.set(code, row.id);
+    }
+    return result;
+  }, [inventory]);
+  const readyToCount = !!session && writable && inventory?.id === session;
+  const active = counting && draft && readyToCount ? draft : null;
+  const recent = active?.items.find((item) => item.id === last);
+
+  async function start() {
+    setNotice("");
+    if (draft || await ws.send("begin", { session, box: id })) {
+      setLabel(false);
+      setCounting(true);
+      setCamera(true);
+    }
+  }
+
+  async function modify(action: string, fields: Record<string, unknown>) {
+    if (!active) return false;
+    return ws.send(action, { session, box: id, count: active.id, ...fields });
+  }
+
+  function scan(code: string) {
+    if (ws.paused || !active || unknown || photo || confirmation) return;
+    const row = catalog.get(code);
+    if (!row) {
+      setUnknown(code);
+      return;
+    }
+    setLast(row);
+    void modify("scan", { row, code });
+  }
+
+  async function finish() {
+    if (!active || !confirmation) return;
+    const empty = active.items.length === 0;
+    if (await modify(confirmation, { version: active.revision, empty })) {
+      setNotice(confirmation === "finish" ? "這箱已完成，可以列印 QR 標籤。" : "這箱的盤點暫存已放棄。");
+      setCounting(false);
+      setCamera(false);
+      setLast("");
+      setUnknown("");
+      setConfirmation(null);
+    }
+  }
+
+  if (!box) return <main className="work"><h1>找不到這個箱子</h1><Link href={boxesPath}>返回箱子清單</Link></main>;
+  return (
+    <main className="work box-detail">
+      <Link className="work-link" href={boxesPath}>返回箱子清單</Link>
+      <header className="page-head">
+        <div><p className="kicker">{box.location}</p><h1>{box.label}</h1></div>
+        {active && <span className="tag live">盤點中</span>}
+      </header>
+      {notice && <p className="notice" role="status">{notice}</p>}
+      <SaveState {...ws} />
+      {active ? (
+        <>
+          {camera && (
+            <Camera requireClear paused={ws.paused || !!unknown || !!photo || !!confirmation}
+              onCode={scan} onClose={() => { setCamera(false); setUnknown(""); }}>
+              {recent && (
+                <div className="recent" aria-live="polite">
+                  <span>最近辨識 · {box.label}</span>
+                  <ProductTitle row={recent} eager onPhotoOpen={setPhoto} />
+                  <strong>本箱已儲存 {recent.qty} 件</strong>
+                </div>
+              )}
+            </Camera>
+          )}
+          {unknown && (
+            <section className="notice warning">
+              <p role="status">本輪清單找不到條碼 {unknown}。請核對吊牌，或手動輸入已有的完整商品 ID。</p>
+              <button onClick={() => setUnknown("")}>繼續掃碼</button>
+            </section>
+          )}
+          <section className="panel">
+            <div className="bar">
+              <h2>這箱的實盤清單</h2>
+              <strong>{active.items.length} 個品項 · {boxTotal(active)} 件</strong>
+            </div>
+            {!active.items.length && <p className="muted">逐件掃描吊牌，商品會出現在這裡。</p>}
+            <ul className="box-items">
+              {active.items.map((item) => (
+                <li key={item.id}>
+                  <ProductTitle row={item} onPhotoOpen={setPhoto} />
+                  <div className="box-item-qty">
+                    <strong>{item.qty} 件</strong>
+                    <button disabled={ws.locked || !!confirmation}
+                      aria-label={"減 1 件 · " + item.product_name + " · " + item.product_id}
+                      onClick={() => void modify("subtract", { row: item.id, version: active.revision })}>減 1</button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            {confirmation ? (
+              <div className="notice warning">
+                <p>{confirmation === "discard" ? "放棄這次已掃的件數，保留上次確認的箱內清單。"
+                  : active.items.length ? "將商品放回這箱後，確認更新箱內清單。" : "請確認這箱目前是空箱。"}</p>
+                <div className="actions">
+                  <button className="primary" disabled={ws.locked} onClick={() => void finish()}>
+                    {confirmation === "discard" ? "確認放棄" : active.items.length ? "確認完成這箱" : "確認空箱"}</button>
+                  <button disabled={ws.locked} onClick={() => setConfirmation(null)}>繼續盤這箱</button>
+                </div>
+              </div>
+            ) : (
+              <div className="actions">
+                {!camera && <button disabled={ws.locked} onClick={() => setCamera(true)}>掃吊牌</button>}
+                <button className="primary" disabled={ws.locked || !!unknown} onClick={() => {
+                  setCamera(false);
+                  setConfirmation("finish");
+                }}>完成這箱</button>
+                <button disabled={ws.locked} onClick={() => {
+                  setCamera(false);
+                  setUnknown("");
+                  setConfirmation("discard");
+                }}>放棄暫存</button>
+              </div>
+            )}
+          </section>
+        </>
+      ) : (
+        <section className="panel">
+          <div className="bar">
+            <h2>箱內清單</h2>
+            {confirmed && <strong>{confirmed.items.length} 個品項 · {boxTotal(confirmed)} 件</strong>}
+          </div>
+          {confirmed ? (
+            <>
+              <p className="muted">最後核對 {taipei(confirmed.confirmed_at)}</p>
+              {!confirmed.items.length && <p>上次確認為空箱。</p>}
+              <ul className="box-items">
+                {confirmed.items.map((item) => (
+                  <li key={item.id}><ProductTitle row={item} onPhotoOpen={setPhoto} /><strong>{item.qty} 件</strong></li>
+                ))}
+              </ul>
+            </>
+          ) : <p className="muted">完成第一次盤點後，這裡會顯示箱內商品。</p>}
+          {writable && !session && <p className="muted">開始一輪日常庫存盤點後，就能掃描這箱。</p>}
+          {writable && session && !readyToCount && <p className="notice">盤點清單已更新，請重新整理後開始掃碼。</p>}
+          <div className="actions">
+            {readyToCount && (
+              <button className="primary" disabled={ws.locked} onClick={() => void start()}>
+                {draft ? "繼續盤這箱" : confirmed ? "重新盤這箱" : "開始盤這箱"}
+              </button>
+            )}
+            {confirmed && !label && <button onClick={() => setLabel(true)}>列印 QR 標籤</button>}
+          </div>
+        </section>
+      )}
+      {label && <BoxLabel box={box} onClose={() => setLabel(false)} />}
+      {photo && <ProductPhotoDialog key={photo.product_id} row={photo} onClose={() => setPhoto(null)} />}
+    </main>
+  );
+}

@@ -1,0 +1,88 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFile } from "node:fs/promises";
+import { command, database } from "./database.mjs";
+
+test("箱內盤點暫存、重盤、跨箱加總、空箱、權限與舊盤點數量", async () => {
+  const db = await database(undefined, { through: "2026121206_restore_uncounted.sql" });
+  const active = async () => (await db.query("select warehouse_snapshot() as value")).rows[0].value;
+  try {
+    const items = [
+      { id: "COAT-M", name: "外套", color: "灰", size: "M", barcode: "5901234123457", expected: 5 },
+      { id: "TOP-L", name: "上衣", color: "黑", size: "L", expected: 2 },
+    ];
+    const { session } = await command(db, "inventory", "start", {
+      title: "台灣試盤", source: "fixture", asOf: "2026-12-12T00:00:00Z", mapping: {}, items,
+    });
+    const [coat, top] = (await active()).rows;
+    await command(db, "inventory", "scan", { session, row: coat.id, code: "COAT-M" });
+
+    await db.exec("reset role");
+    const migration = await readFile(
+      new URL("../supabase/migrations/2026121207_warehouse_boxes.sql", import.meta.url), "utf8");
+    await db.exec(migration);
+    await db.exec("set role authenticated");
+
+    const write = async (action, data, key = crypto.randomUUID()) =>
+      (await db.query("select warehouse_box_write($1,$2,$3) as value", [key, action, JSON.stringify(data)])).rows[0].value;
+    const detail = async (box) =>
+      (await db.query("select warehouse_box_snapshot($1) as value", [box])).rows[0].value;
+    const summarize = async () => (await active()).rows.map((row) => [row.qty, row.box_qty, row.counted]);
+    assert.deepEqual(await summarize(), [[1, 0, true], [0, 0, false]]);
+
+    const { box: mixed } = await write("create", { location: "ZENLET", label: "BOX-001" });
+    const { box: single } = await write("create", { location: "JPass", label: "BOX-001" });
+    assert.equal((await detail(mixed)).box.label, "BOX-001");
+    assert.equal((await detail(mixed)).confirmed, null);
+    const { count } = await write("begin", { session, box: mixed });
+    const scope = { session, box: mixed, count };
+    const key = crypto.randomUUID();
+    const firstScan = { ...scope, row: coat.id, code: "5901234123457" };
+    await write("scan", firstScan, key);
+    await write("scan", firstScan, key);
+    await write("scan", { ...scope, row: top.id, code: "TOP-L" });
+    await assert.rejects(write("scan", { ...scope, box: single, row: top.id, code: "TOP-L" }), /BOX_COUNT_CLOSED/);
+    await assert.rejects(write("scan", { ...scope, row: top.id, code: "COAT-M" }), /INVALID_CODE/);
+    await assert.rejects(write("finish", { ...scope, version: 1 }), /STALE/);
+    assert.equal((await detail(mixed)).draft.revision, 2);
+    await assert.rejects(command(db, "inventory", "finish", { session, version: (await active()).revision }), /INCOMPLETE|BOX_DRAFT_OPEN/);
+    assert.deepEqual(await summarize(), [[1, 0, true], [0, 0, false]]);
+    await write("finish", { ...scope, version: 2 });
+    assert.deepEqual(await summarize(), [[2, 1, true], [1, 1, true]]);
+    assert.equal((await detail(mixed)).confirmed.items.length, 2);
+
+    const second = await write("begin", { session, box: single });
+    const otherScope = { session, ...second };
+    await write("scan", { ...otherScope, row: coat.id, code: "COAT-M" });
+    await write("scan", { ...otherScope, row: coat.id, code: "COAT-M" });
+    await write("subtract", { ...otherScope, row: coat.id, version: 2 });
+    await write("finish", { ...otherScope, version: 3 });
+    assert.deepEqual(await summarize(), [[3, 2, true], [1, 1, true]]);
+    await assert.rejects(command(db, "inventory", "set", {
+      session, row: coat.id, version: (await active()).rows[0].version, qty: 1,
+    }), /inventory_box_qty/);
+    await assert.rejects(db.query("select restore_inventory_row($1,$2)", [crypto.randomUUID(), {
+      session, row: coat.id, version: (await active()).rows[0].version,
+    }]), /inventory_box_qty/);
+
+    const replacement = await write("begin", { session, box: mixed });
+    const recount = { session, ...replacement };
+    await assert.rejects(command(db, "inventory", "finish", { session, version: (await active()).revision }), /BOX_DRAFT_OPEN/);
+    await assert.rejects(write("finish", { ...recount, version: 0 }), /BOX_CONFIRM_EMPTY/);
+    assert.equal((await detail(mixed)).confirmed.items.length, 2);
+    await write("finish", { ...recount, version: 0, empty: true });
+    assert.equal((await detail(mixed)).confirmed.items.length, 0);
+    assert.equal((await detail(single)).confirmed.items[0].qty, 1);
+    assert.deepEqual(await summarize(), [[2, 1, true], [0, 0, true]]);
+    assert.ok((await db.query("select action from audit_log where action='box_finish'")).rows.length >= 4);
+
+    await db.exec("reset role; update members set role='viewer'; set role authenticated");
+    assert.equal((await detail(single)).confirmed.items[0].qty, 1);
+    await assert.rejects(write("begin", { session, box: single }), /FORBIDDEN/);
+    await assert.rejects(db.query("update warehouse_boxes set label='TEST'"), /permission denied/);
+    await db.exec("reset role; update members set status='disabled'; set role authenticated");
+    assert.equal((await detail(single)).box, null);
+  } finally {
+    await db.close();
+  }
+});

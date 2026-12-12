@@ -3,7 +3,7 @@ import { cache } from "react";
 export const workspaceMember = cache(() =>
   requireRole(["admin", "manager", "operator", "viewer"]),
 );
-export type Domain = "inventory" | "event" | "events";
+export type Domain = "inventory" | "event" | "events" | "boxes";
 export async function snapshot(
   domain: Domain,
   id?: string,
@@ -16,6 +16,8 @@ export async function snapshot(
         return supabase.rpc("warehouse_snapshot", { p_id: id || null });
       case "events":
         return supabase.rpc("activity_list");
+      case "boxes":
+        return supabase.rpc("warehouse_box_snapshot", { p_box: id || null });
       case "event":
         return supabase.rpc("activity_snapshot", { p_event: Number(id ?? 1) });
     }

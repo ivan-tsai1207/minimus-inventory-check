@@ -30,8 +30,10 @@ export function EditRow({
     [size, setSize] = useState(row.size);
   const [saving, setSaving] = useState(false);
   const reviewing = pendingReview(row),
+    boxed = row.box_qty ?? 0,
     valid =
       /^\d+$/.test(qty) &&
+      Number(qty) >= boxed &&
       Number(qty) <= 2147483647 &&
       (!reviewing || !!name.trim());
   async function save() {
@@ -111,8 +113,8 @@ export function EditRow({
         <div className="actions">
           <button
             type="button"
-            disabled={locked || !Number(qty)}
-            onClick={() => setQty(String(Math.max(0, Number(qty) - 1)))}
+            disabled={locked || Number(qty) <= boxed}
+            onClick={() => setQty(String(Math.max(boxed, Number(qty) - 1)))}
           >
             減 1
           </button>
@@ -123,7 +125,7 @@ export function EditRow({
           >
             加 1
           </button>
-          <button type="button" disabled={locked} onClick={() => setQty("0")}>
+          <button type="button" disabled={locked || boxed > 0} onClick={() => setQty("0")}>
             確認為零
           </button>
         </div>
@@ -140,7 +142,8 @@ export function EditRow({
           </button>
         </div>
       </form>
-      {row.counted && (
+      {boxed > 0 && <p className="muted">其中 {boxed} 件已確認在箱內。要更正箱內件數，請從「按箱盤點」更新該箱。</p>}
+      {row.counted && boxed === 0 && (
         <RestoreUncounted
           disabled={locked || saving}
           onRestore={async () => {

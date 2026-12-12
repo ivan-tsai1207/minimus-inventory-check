@@ -1,9 +1,9 @@
 "use client";
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
-import type { CountRow } from "@/lib/warehouse/model";
+import type { ProductIdentity } from "@/lib/warehouse/model";
 
-function photoUrl(row: CountRow) {
+function photoUrl(row: ProductIdentity) {
   return (
     "/api/product-photo?" +
     new URLSearchParams({
@@ -18,7 +18,7 @@ export function ProductPhotoButton({
   eager,
   onOpen,
 }: {
-  row: CountRow;
+  row: ProductIdentity;
   eager: boolean;
   onOpen: () => void;
 }) {
@@ -52,7 +52,7 @@ export function ProductPhotoDialog({
   row,
   onClose,
 }: {
-  row: CountRow;
+  row: ProductIdentity;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);

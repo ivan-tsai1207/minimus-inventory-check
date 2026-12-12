@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { boxesPath } from "@/lib/warehouse/boxes";
 import type { Count, CountRow } from "@/lib/warehouse/model";
 import { difference, pendingReview, taipei } from "@/lib/warehouse/model";
 import type { UserRole } from "@/lib/types";
@@ -97,6 +99,7 @@ export default function InventoryClient({
         </header>
       )}
       {notice && <p className="notice" role="status">{notice}</p>}
+      {!camera && <Link className="box-entry" href={boxesPath}>按箱盤點</Link>}
       {!camera && <SaveState {...ws} />}
       {!s ? (
         manage ? (

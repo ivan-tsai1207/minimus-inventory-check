@@ -9,7 +9,7 @@ import {
   referenceLocations,
   signed,
 } from "@/lib/warehouse/model";
-import type { Count, CountRow } from "@/lib/warehouse/model";
+import type { Count, CountRow, ProductIdentity } from "@/lib/warehouse/model";
 import { countTables, saveWorkbook } from "@/lib/warehouse/export";
 import RowLog from "./RowLog";
 import { ProductPhotoButton } from "./ProductPhoto";
@@ -51,13 +51,13 @@ export function ExportCount({
     </>
   );
 }
-export function ProductTitle({
+export function ProductTitle<T extends ProductIdentity>({
   row,
   onPhotoOpen,
   eager = false,
 }: {
-  row: CountRow;
-  onPhotoOpen?: (row: CountRow) => void;
+  row: T;
+  onPhotoOpen?: (row: T) => void;
   eager?: boolean;
 }) {
   const label = (
