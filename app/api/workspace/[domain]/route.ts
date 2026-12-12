@@ -35,6 +35,7 @@ const messages: Record<string, string> = {
   COUNT_CLOSED: "這次活動盤點已結束，請重新核對。",
   COUNT_EMPTY: "請至少掃描一件活動商品，或取消這次盤點。",
   COUNT_UNKNOWN: "找不到這個條碼。請核對吊牌，或先手動新增活動品項再掃。",
+  ALREADY_UNCOUNTED: "這個品項目前已是未盤點。",
   EVENT_EXISTS: "這一天已有同名活動，請調整活動名稱或日期。",
   INSUFFICIENT: "所選來源與位置的件數不足。",
   RETURN_LIMIT: "請先確認預計歸還數，寄出數不能超過計畫。",
@@ -182,10 +183,14 @@ export async function POST(req: Request, ctx: Context) {
   const command = domain === "inventory" ? "warehouse_write"
     : domain === "event" && body.action.startsWith("count_") ? "activity_count_write"
     : "activity_write";
-  const { data, error } = await auth.supabase.rpc(
-    command,
-    { p_request: body.key, p_action: body.action, p_data: body.data },
-  );
+  const { data, error } = body.action === "restore"
+    ? await auth.supabase.rpc(
+        domain === "inventory" ? "restore_inventory_row" : "restore_event_count_row",
+        { p_request: body.key, p_data: body.data },
+      )
+    : await auth.supabase.rpc(command, {
+        p_request: body.key, p_action: body.action, p_data: body.data,
+      });
   if (!error)
     return receiptReply(
       domain,

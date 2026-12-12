@@ -33,6 +33,8 @@ npm run inventory:local -- --data-dir .local-inventory/warehouse
 
 已配對正面照的商品會在「最近辨識」與盤點清單顯示縮圖。點照片可放大核對款式與顏色，關閉後繼續掃碼。只想看商品時，可在「搜尋商品」輸入完整吊牌條碼，查看照片不影響數量。
 
+日常盤點的「修改數量或備註」及活動盤點的「修改實盤」都可選「恢復未盤點」。確認後只撤銷該品項本輪的實盤件數，操作會記入紀錄。
+
 ## 測試及審查
 
 ```sh
@@ -67,5 +69,6 @@ TEST_ENGINE=webkit npm run test:mobile
 3. `supabase/migrations/2026121203_events.sql` 將原活動保留為第一場，依場次分開保存品項、移動、歸還計畫與封存狀態。
 4. `supabase/migrations/2026121204_product_photos.sql` 依完整商品 ID 保存已核對的照片對應。商品原圖與私有匯入檔保存在版本庫以外，網站透過啟用成員的登入權限提供縮圖。
 5. `supabase/migrations/2026121205_event_counts.sql` 保存各場活動的盤點快照、實盤件數與進度。盤點結果獨立於來貨、移動與歸還台帳。
+6. `supabase/migrations/2026121206_restore_uncounted.sql` 支援兩種盤點的單品恢復未盤點、版本檢查與操作紀錄。
 
 正式發布前先在測試庫驗證遷移及備份還原。請 Claude 檢查同一提交，並以實體 iPhone Safari、真實吊牌驗收同款五件、交錯掃碼、斷線重開、拒絕鏡頭、鎖屏與切換 App，記錄型號及 iOS 版本。確認後再遷移正式庫並發布相符的網站版本。

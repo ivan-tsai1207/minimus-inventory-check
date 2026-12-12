@@ -7,6 +7,7 @@ import { signed, taipei } from "@/lib/warehouse/model";
 import type { Send } from "@/lib/warehouse/useWorkspace";
 import Camera from "../components/Camera";
 import SaveState from "../components/SaveState";
+import RestoreUncounted from "../components/RestoreUncounted";
 
 type Props = {
   count?: EventCount;
@@ -30,6 +31,7 @@ export default function EventStockCount({
     revision: number;
   } | null>(null);
   const [confirmZero, setConfirmZero] = useState(false);
+  const [notice, setNotice] = useState("");
   const [limit, setLimit] = useState(30);
   const active = count?.status === "active";
   const showCamera = camera && active && write;
@@ -40,6 +42,7 @@ export default function EventStockCount({
 
   async function start() {
     onStart();
+    setNotice("");
     if (await send("count_start", {})) {
       setRecentSku("");
       setOutside("");
@@ -90,6 +93,7 @@ export default function EventStockCount({
           {active ? "盤點中" : "上次完成 " + taipei(count.closed_at)} · 已盤 {rows.length - unchecked}／{rows.length} 個品項 · 實盤 {total} 件
         </p>
       )}
+      {notice && <p className="notice" role="status">{notice}</p>}
       {write && !active && (
         <button className="primary" onClick={() => void start()} disabled={locked}>
           {count ? "開始新一輪盤點" : "開始活動盤點"}
@@ -158,7 +162,7 @@ export default function EventStockCount({
               <div className="bar">
                 <strong>{row.name}</strong>
                 {active && write && (
-                  <button disabled={locked} onClick={() => { setClosing(null); setEditing({ row, qty: String(row.actual ?? 0) }); }}>修改實盤</button>
+                  <button disabled={locked} onClick={() => { setNotice(""); setClosing(null); setEditing({ row, qty: row.actual === null ? "" : String(row.actual) }); }}>修改實盤</button>
                 )}
               </div>
               <small>{row.color || "顏色未提供"} ／ {row.size || "尺寸未提供"} · {row.sku}</small>
@@ -189,6 +193,32 @@ export default function EventStockCount({
                     <button type="button" onClick={() => setEditing(null)}>取消</button>
                   </div>
                 </form>
+              )}
+              {active && write && editing?.row.sku === row.sku &&
+                editing.row.version === row.version && count && row.actual !== null && (
+                  <RestoreUncounted
+                    disabled={locked}
+                    onRestore={async () => {
+                      if (await send("restore", { count: count.id, sku: row.sku, version: editing.row.version })) {
+                        setEditing(null);
+                        setNotice(row.name + " 已恢復未盤點。");
+                      }
+                    }}
+                  />
+                )}
+              {!!row.restores?.length && (
+                <details>
+                  <summary>查看恢復紀錄</summary>
+                  <ul>
+                    {row.restores.map((entry) => (
+                      <li key={entry.id}>
+                        恢復未盤點 · {entry.previous_qty} 件 → 未盤點
+                        <br />
+                        <small>{taipei(entry.created_at)} · {entry.operator}</small>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
               )}
             </li>
           ))}

@@ -15,6 +15,7 @@ const names: Record<string, string> = {
   set: "修改盤點",
   unknown: "新增待確認品項",
   review: "確認商品",
+  restore: "恢復未盤點",
 };
 function value(raw: string | null) {
   if (raw === null) return "—";

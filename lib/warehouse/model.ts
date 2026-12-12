@@ -47,7 +47,9 @@ export const pendingReview = (r: CountRow) =>
 export const difference = (r: CountRow) =>
   r.counted && r.expected_qty !== null ? r.qty - r.expected_qty : null;
 export const countState = (r: CountRow) =>
-  pendingReview(r) ? "待確認" : !r.counted ? "未盤點" : "已盤點";
+  pendingReview(r)
+    ? (r.counted ? "待確認" : "未盤點 · 待確認")
+    : (r.counted ? "已盤點" : "未盤點");
 export const signed = (n: number | null) =>
   n === null ? "—" : n > 0 ? "+" + n : String(n);
 export const countLabel = {

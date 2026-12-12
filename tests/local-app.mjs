@@ -148,6 +148,12 @@ export async function localApp({
         );
       if (path === "/rest/v1/rpc/activity_list")
         return answer((await result("select activity_list() v"))[0].v);
+      if (path === "/rest/v1/rpc/restore_inventory_row" || path === "/rest/v1/rpc/restore_event_count_row") {
+        const fn = path.endsWith("restore_inventory_row") ? "restore_inventory_row" : "restore_event_count_row";
+        return answer((await result("select " + fn + "($1,$2::jsonb) v", [
+          body.p_request, JSON.stringify(body.p_data),
+        ]))[0].v);
+      }
       if (path === "/rest/v1/rpc/activity_count_write")
         return answer((await result("select activity_count_write($1,$2,$3::jsonb) v", [
           body.p_request, body.p_action, JSON.stringify(body.p_data),

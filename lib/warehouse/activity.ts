@@ -56,6 +56,7 @@ export type EventCountRow = {
   expected: number | null;
   actual: number | null;
   version: number;
+  restores?: { id: string; previous_qty: number; operator: string; created_at: string }[];
 };
 export type EventCount = {
   id: string;

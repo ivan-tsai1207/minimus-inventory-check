@@ -52,6 +52,7 @@ export default function InventoryClient({
   }, [s?.id]);
   function editItem(row: CountRow) {
     setEdit(row);
+    setNotice("");
     setClosing(null);
     requestAnimationFrame(() =>
       editRef.current?.scrollIntoView({ block: "start" }),
@@ -95,7 +96,7 @@ export default function InventoryClient({
           {s && <span className="tag live">盤點中</span>}
         </header>
       )}
-      {notice && !s && <p className="notice">{notice}</p>}
+      {notice && <p className="notice" role="status">{notice}</p>}
       {!camera && <SaveState {...ws} />}
       {!s ? (
         manage ? (
@@ -217,6 +218,12 @@ export default function InventoryClient({
                   send={ws.send}
                   locked={ws.locked}
                   onClose={() => setEdit(null)}
+                  onRestored={() => {
+                    setEdit(null);
+                    setCamera(false);
+                    setRecent("");
+                    setNotice(edit.product_name + " 已恢復未盤點。");
+                  }}
                 />
               ) : (
                 <section className="notice warning">

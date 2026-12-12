@@ -442,6 +442,21 @@ try {
     ["POST", "GET:receipt"],
     "a 503 after commit recovers the saved zero without resubmitting it",
   );
+  const shirt = page.locator(".stock-row").filter({ hasText: "測試襯衫" });
+  const coat = page.locator(".stock-row").filter({ hasText: "測試外套" });
+  const originalCoat = await coat.locator(".quantities").innerText();
+  const editRow = page.getByRole("region", { name: "修改盤點品項" });
+  await shirt.getByRole("button", { name: "修改數量或備註" }).click();
+  await editRow.getByRole("button", { name: "恢復未盤點", exact: true }).click();
+  await editRow.getByRole("button", { name: "確認恢復未盤點", exact: true }).click();
+  await shirt.getByText("未盤點", { exact: true }).waitFor();
+  assert.equal(await coat.locator(".quantities").innerText(), originalCoat);
+  await shirt.getByText("查看操作紀錄").click();
+  await shirt.getByText("恢復未盤點", { exact: true }).waitFor();
+  await shirt.getByRole("button", { name: "修改數量或備註" }).click();
+  await editRow.getByRole("button", { name: "確認為零" }).click();
+  await editRow.getByRole("button", { name: "儲存 0 件" }).click();
+  await shirt.getByText("已盤點", { exact: true }).waitFor();
   await page.getByRole("button", { name: "完成盤點", exact: true }).click();
   await page.getByRole("button", { name: "確認完成", exact: true }).click();
   await page.getByText("盤點已完成，可在盤點紀錄查看。").waitFor();
@@ -565,12 +580,36 @@ try {
   await page.unroute(eventWrites, dropEventAck);
   await page.reload();
   await eventCount.getByText(/已盤 1／2 個品項 · 實盤 6 件/).waitFor();
+  const eventCoat = eventCount.locator(".event-count-items > li").filter({ hasText: "測試外套" });
+  const eventShirt = eventCount.locator(".event-count-items > li").filter({ hasText: "測試襯衫" });
+  await eventShirt.getByRole("button", { name: "修改實盤" }).click();
+  await eventShirt.getByLabel("實盤件數").fill("4");
+  await eventShirt.getByRole("button", { name: "儲存實盤件數" }).click();
+  await eventShirt.getByText(/實盤 4/).waitFor();
+  const restoreEventItem = async (row) => {
+    await row.getByRole("button", { name: "修改實盤" }).click();
+    await row.getByRole("button", { name: "恢復未盤點", exact: true }).click();
+    await row.getByRole("button", { name: "確認恢復未盤點", exact: true }).click();
+    await row.getByText(/實盤 未盤點/).waitFor();
+  };
+  await restoreEventItem(eventCoat);
+  await eventShirt.getByText(/實盤 4/).waitFor();
+  await eventCoat.getByText("查看恢復紀錄", { exact: true }).click();
+  await eventCoat.getByText(/恢復未盤點 · 6 件/).waitFor();
+  await page.evaluate(installCamera);
+  await page.evaluate(() => { window.testCode39 = true; });
+  await eventCount.getByRole("button", { name: "繼續掃碼" }).click();
+  await eventCount.getByText(cameraReady, { exact: true }).waitFor();
+  await page.evaluate(() => { window.testTag = "5901234123457"; });
+  await recentEventCount.getByText("實盤 1 件", { exact: true }).waitFor();
+  await eventCount.getByRole("button", { name: "收起鏡頭" }).click();
+  await restoreEventItem(eventShirt);
   await eventCount.getByRole("button", { name: "完成活動盤點" }).click();
   const confirm = eventCount.getByRole("button", { name: "確認完成盤點" });
   assert.equal(await confirm.isEnabled(), false);
   await eventCount.getByLabel(/已檢查未盤到的 1 個品項/).check();
   await confirm.click();
-  await eventCount.getByText(/上次完成.*已盤 2／2 個品項 · 實盤 6 件/).waitFor();
+  await eventCount.getByText(/上次完成.*已盤 2／2 個品項 · 實盤 1 件/).waitFor();
   await page.locator(".event-items li").filter({ hasText: "測試外套" }).getByRole("button", { name: "查看品項" }).click();
   await page.getByLabel("作業", { exact: true }).selectOption("return");
   await page.getByLabel("貨品來源").selectOption("jp");
@@ -587,7 +626,7 @@ try {
     type: "buffer",
   }).Sheets;
   const ret = eventSheets["用貨及歸還"];
-  assert.deepEqual(["E5", "F5", "G5", "F6"].map((c) => eventSheets["活動盤點"][c].v), [20, 6, -14, 0]);
+  assert.deepEqual(["E5", "F5", "G5", "F6"].map((c) => eventSheets["活動盤點"][c].v), [20, 1, -19, 0]);
   assert.deepEqual(
     ["E2", "F2", "H2", "J2", "K2"].map((c) => ret[c].v),
     [19, 1, 18, 2, 0],

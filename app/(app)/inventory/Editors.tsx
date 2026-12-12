@@ -4,6 +4,7 @@ import { pendingReview, matches } from "@/lib/warehouse/model";
 import type { CountRow } from "@/lib/warehouse/model";
 import type { Send } from "@/lib/warehouse/useWorkspace";
 import { ProductTitle } from "../components/CountRows";
+import RestoreUncounted from "../components/RestoreUncounted";
 
 export function EditRow({
   row,
@@ -11,12 +12,14 @@ export function EditRow({
   send,
   locked,
   onClose,
+  onRestored,
 }: {
   row: CountRow;
   session: string;
   send: Send;
   locked: boolean;
   onClose: () => void;
+  onRestored: () => void;
 }) {
   const [qty, setQty] = useState(row.counted ? String(row.qty) : ""),
     [note, setNote] = useState(row.note);
@@ -137,6 +140,21 @@ export function EditRow({
           </button>
         </div>
       </form>
+      {row.counted && (
+        <RestoreUncounted
+          disabled={locked || saving}
+          onRestore={async () => {
+            setSaving(true);
+            try {
+              if (await send("restore", { session, row: row.id, version: row.version })) {
+                onRestored();
+              }
+            } finally {
+              setSaving(false);
+            }
+          }}
+        />
+      )}
     </section>
   );
 }
