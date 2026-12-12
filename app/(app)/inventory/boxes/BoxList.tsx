@@ -101,9 +101,9 @@ export default function BoxList({ actor, initial, writable }: {
       {adding && (
         <section className="panel">
           <h2>新增箱子</h2>
-          <form onSubmit={async (event) => {
-            event.preventDefault();
-            const fields = new FormData(event.currentTarget);
+          <form onSubmit={async (submission) => {
+            submission.preventDefault();
+            const fields = new FormData(submission.currentTarget);
             const entry = {
               label: String(fields.get("label")).trim(),
               location: event ? undefined : String(fields.get("location")),
