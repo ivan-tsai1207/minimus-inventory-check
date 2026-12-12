@@ -871,11 +871,16 @@ try {
   await page.goto(app.base + "/inventory");
   await page.getByRole("link", { name: "按箱盤點", exact: true }).click();
   await page.getByRole("link", { name: /BOX-002/ }).click();
+  await page.getByRole("heading", { name: "BOX-002", exact: true }).waitFor();
   await page.evaluate(installCamera);
   const sourcePath = new URL(page.url()).pathname;
   const pickupTargetPath = "/api/workspace/packing?eventId=" + pickupEvent + "&boxId=" + pickupBox;
   const pickupSourcePath = "/api/workspace/boxes?boxId=" + sourcePath.split("/").at(-1);
-  const readPickup = async (path) => (await (await ctx.request.get(app.base + path)).json()).data;
+  const readPickup = async (path) => {
+    const response = await ctx.request.get(app.base + path);
+    assert.equal(response.status(),200,path);
+    return (await response.json()).data;
+  };
   await page.getByRole("button", { name: "重新盤這箱", exact: true }).click();
   await page.getByText(cameraReady, { exact: true }).waitFor();
   await scanBoxTag("5901234123457", "測試外套", 1);
