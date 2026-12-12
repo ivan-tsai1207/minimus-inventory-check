@@ -15,6 +15,7 @@ import type { Count, CountRow, ProductBoxLocation, ProductIdentity } from "@/lib
 import { countTables, saveWorkbook } from "@/lib/warehouse/export";
 import RowLog from "./RowLog";
 import { ProductPhotoButton } from "./ProductPhoto";
+import ProductSearch from "./ProductSearch";
 export function ExportCount({
   s,
   disabled = false,
@@ -87,20 +88,29 @@ export function ProductTitle<T extends ProductIdentity>({
   );
 }
 function ProductBoxes({ locations }: { locations: ProductBoxLocation[] }) {
+  function boxLink(box: ProductBoxLocation) {
+    return (
+      <Link href={boxPath(box.id)} prefetch={false}>
+        {box.label}
+        {locations.some((other) => other.id !== box.id && other.label === box.label) && "（" + box.location + "）"}
+        {" · "}{box.qty} 件{box.draft && "（盤點中）"}
+      </Link>
+    );
+  }
   return (
     <div className="stock-boxes">
       <small>所在箱</small>
-      <ul aria-label="所在箱">
-        {locations.map((box) => (
-          <li key={box.id}>
-            <Link href={boxPath(box.id)} prefetch={false}>
-              {box.label}
-              {locations.some((other) => other.id !== box.id && other.label === box.label) && "（" + box.location + "）"}
-              {" · "}{box.qty} 件{box.draft && "（盤點中）"}
-            </Link>
-          </li>
-        ))}
-      </ul>
+      <div>
+        <ul aria-label="所在箱"><li>{boxLink(locations[0])}</li></ul>
+        {locations.length > 1 && (
+          <details className="stock-more-boxes">
+            <summary>另有 {locations.length - 1} 箱</summary>
+            <ul aria-label="其他所在箱">
+              {locations.slice(1).map((box) => <li key={box.id}>{boxLink(box)}</li>)}
+            </ul>
+          </details>
+        )}
+      </div>
     </div>
   );
 }
@@ -109,12 +119,14 @@ export function CountRows({
   sourceMapping,
   onEdit,
   onPhotoOpen,
+  onAdd,
   locked = false,
 }: {
   rows: CountRow[];
   sourceMapping: Count["source_mapping"];
   onEdit?: (r: CountRow) => void;
   onPhotoOpen?: (r: CountRow) => void;
+  onAdd?: (code: string) => void;
   locked?: boolean;
 }) {
   const [query, setQuery] = useState(""),
@@ -140,21 +152,15 @@ export function CountRows({
     <section className="panel stock-panel">
       <div className="bar">
         <h2>商品明細</h2>
-        <span className="muted">{filtered.length} 個品項</span>
+        <div className="bar">
+          <span className="muted">{filtered.length} 個品項</span>
+          {onAdd && <button type="button" disabled={locked}
+            onClick={() => onAdd(/^[\w-]+$/.test(query.trim()) ? query.trim() : "")}>新增商品</button>}
+        </div>
       </div>
       <div className="inline stock-filters">
-        <label>
-          搜尋商品
-          <input
-            type="search"
-            placeholder="品名、ID、顏色或尺寸"
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setLimit(35);
-            }}
-          />
-        </label>
+        <ProductSearch label="搜尋商品" placeholder="品名、ID、顏色或尺寸" value={query}
+          onChange={(value) => { setQuery(value); setLimit(35); }} />
         <label>
           顯示
           <select

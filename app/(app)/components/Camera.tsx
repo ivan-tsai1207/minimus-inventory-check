@@ -70,6 +70,7 @@ export default function Camera({
   onClose,
   requireClear = false,
   waitForClearOnOpen = false,
+  searchOnly = false,
 }: {
   onCode: (code: string) => void;
   paused: boolean;
@@ -77,6 +78,7 @@ export default function Camera({
   onClose: () => void;
   requireClear?: boolean;
   waitForClearOnOpen?: boolean;
+  searchOnly?: boolean;
 }) {
   const section = useRef<HTMLElement>(null),
     video = useRef<HTMLVideoElement>(null),
@@ -211,9 +213,9 @@ export default function Camera({
     };
   }, [enabled, accept]);
   return (
-    <section ref={section} className="panel camera" aria-label="手機掃碼">
+    <section ref={section} className="panel camera" aria-label={searchOnly ? "條碼搜尋" : "手機掃碼"}>
       <div className="bar">
-        <h2>掃描吊牌</h2>
+        <h2>{searchOnly ? "掃碼搜尋商品" : "掃描吊牌"}</h2>
         <button type="button" onClick={onClose}>
           收起鏡頭
         </button>
@@ -225,7 +227,9 @@ export default function Camera({
         {paused
           ? "掃碼已暫停，請先處理下方提示。"
           : enabled
-            ? tagHeld && hint === readyHint
+            ? searchOnly && hint === readyHint
+              ? "對準商品條碼，搜尋結果會顯示在下方。"
+              : tagHeld && hint === readyHint
               ? "移開吊牌，再掃下一件。"
               : hint
             : hint.startsWith("無法")
@@ -244,7 +248,7 @@ export default function Camera({
         </button>
       )}
       {children}
-      <details open={!enabled || undefined}>
+      {!searchOnly && <details open={!enabled || undefined}>
         <summary>手動輸入</summary>
         <form
           className="inline"
@@ -268,7 +272,7 @@ export default function Camera({
           </label>
           <button disabled={paused || !manual.trim()}>辨識</button>
         </form>
-      </details>
+      </details>}
     </section>
   );
 }

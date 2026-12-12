@@ -10,6 +10,8 @@ import Camera from "../../components/Camera";
 import { ProductTitle } from "../../components/CountRows";
 import { ProductPhotoDialog } from "../../components/ProductPhoto";
 import SaveState from "../../components/SaveState";
+import ProductSearch, { resolveWorkspaceBarcode } from "../../components/ProductSearch";
+import AddWarehouseProduct from "../AddWarehouseProduct";
 import BoxLabel from "./BoxLabel";
 import { BoxSettings, MoveBoxItem } from "./BoxManagement";
 import ActivityPickup, { type PickupSelection } from "./ActivityPickup";
@@ -39,18 +41,22 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
   const [moving, setMoving] = useState<string | null>(null);
   const [photo, setPhoto] = useState<ProductIdentity | null>(null);
   const [query, setQuery] = useState("");
+  const [searching, setSearching] = useState(false);
+  const [clearBeforeCount, setClearBeforeCount] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [updatedInventory, setUpdatedInventory] = useState<Count | null>(null);
   const [picking, setPicking] = useState(false);
   const [pickupNotice, setPickupNotice] = useState("");
   const boxLabel = useMemo(() => box ? [box] : [], [box]);
 
   const catalog = useMemo(() => {
-    const result = new Map<string, string>();
-    for (const row of data.catalog ?? inventory?.rows ?? []) {
-      result.set(row.product_id, row.id);
-      for (const code of row.codes) result.set(code, row.id);
+    const result = new Map<string, { id: string; product_id: string }>();
+    for (const row of data.catalog ?? (updatedInventory?.id === session ? updatedInventory?.rows : inventory?.rows) ?? []) {
+      result.set(row.product_id, row);
+      for (const code of row.codes) result.set(code, row);
     }
     return result;
-  }, [inventory, data.catalog]);
+  }, [inventory, updatedInventory, data.catalog, session]);
   const readyToCount = !!session && writable && (eventId || inventory?.id === session);
   const canResume = !eventId && box?.progress === "confirmed";
   const canManage = writable && !data.event?.archived_at;
@@ -61,11 +67,20 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
   const visibleItems = items?.filter((item) => matches(item, query)) ?? [];
   const searchField = !!items?.length && (
     <>
-      <label>
-        搜尋箱內商品
-        <input type="search" placeholder="品名、商品 ID、顏色或尺寸" value={query}
-          disabled={!!moving} onChange={(event) => setQuery(event.target.value)} />
-      </label>
+      <ProductSearch label="搜尋箱內商品" placeholder="品名、商品 ID、顏色或尺寸" value={query}
+        disabled={!!moving || !!confirmation || adding || settings}
+        onChange={setQuery}
+        resolveCode={(code) => catalog.get(code)?.product_id ??
+          resolveWorkspaceBarcode(eventId ? "/api/workspace/packing?eventId=" + eventId : "/api/workspace/boxes", code)}
+        onOpenChange={(open) => {
+          setSearching(open);
+          if (open) {
+            setCamera(false);
+            setUnknown("");
+            setPicking(false);
+            setClearBeforeCount(true);
+          }
+        }} />
       {!visibleItems.length && <p className="muted" role="status">箱內沒有符合的商品。</p>}
     </>
   );
@@ -106,15 +121,15 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
   }
 
   function scan(code: string) {
-    if (ws.paused || !active || unknown || photo || confirmation || picking || returning) return;
+    if (ws.paused || !active || unknown || photo || confirmation || picking || returning || searching || adding) return;
     const row = catalog.get(code);
     if (!row) {
       setUnknown(code);
       return;
     }
-    setLast(row);
+    setLast(row.id);
     setPickupNotice("");
-    void modify("scan", { row, code });
+    void modify("scan", { row: row.id, code });
   }
 
   async function pickup({ label, ...destination }: PickupSelection) {
@@ -150,21 +165,54 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
       }}>{returning ? "儲存後返回清單…" : "返回箱子清單"}</Link>
       <header className="page-head">
         <div><p className="kicker">{ws.data.event?.name ?? box.location}</p><h1>{box.label}</h1></div>
-        {active ? <span className="tag live">盤點中</span> : canManage && !settings && (
-          <button disabled={ws.locked} onClick={() => { setMoving(null); setLabel(false); setSettings(true); }}>箱子設定</button>
-        )}
+        {active && <span className="tag live">盤點中</span>}
       </header>
       {notice && <p className="notice" role="status">{notice}</p>}
       <SaveState {...ws} />
+      {!active && !settings && !moving && (
+        <div className="actions">
+          {readyToCount && <button className="primary" disabled={ws.locked || searching} onClick={() => void start()}>
+            {draft || canResume ? "繼續盤點" : eventId && confirmed ? "重新盤這箱" : "開始盤這箱"}
+          </button>}
+          {confirmed && !label && <button disabled={searching} onClick={() => setLabel(true)}>列印 QR 標籤</button>}
+          {canManage && <button disabled={ws.locked || searching} onClick={() => { setLabel(false); setSettings(true); }}>箱子設定</button>}
+        </div>
+      )}
       {settings && canManage && (
         <BoxSettings box={box} hasItems={!!confirmed?.items.length} hasDraft={!!draft}
           locked={ws.locked} send={manage} onClose={() => setSettings(false)} />
       )}
+      {!active && searchField && <section className="panel">{searchField}</section>}
       {active ? (
         <>
+          {confirmation ? (
+            <div className="notice warning">
+              <p>{confirmation === "discard" ? "放棄這次已掃的件數，保留上次確認的箱內清單。"
+                : active.items.length ? "將商品放回這箱後，確認更新箱內清單。" : "請確認這箱目前是空箱。"}</p>
+              <div className="actions">
+                <button className="primary" disabled={ws.locked} onClick={() => void finish()}>
+                  {confirmation === "discard" ? "確認放棄" : active.items.length ? "確認完成這箱" : "確認空箱"}</button>
+                <button disabled={ws.locked} onClick={() => setConfirmation(null)}>繼續盤點</button>
+              </div>
+            </div>
+          ) : (
+            <div className="actions">
+              {!camera && <button disabled={ws.locked || searching || adding} onClick={() => setCamera(true)}>掃吊牌</button>}
+              <button className="primary" disabled={ws.locked || !!unknown || searching || adding} onClick={() => {
+                setCamera(false);
+                setConfirmation("finish");
+              }}>完成這箱</button>
+              <button disabled={ws.locked || searching || adding} onClick={() => {
+                setCamera(false);
+                setUnknown("");
+                setConfirmation("discard");
+              }}>放棄暫存</button>
+            </div>
+          )}
+          {searchField && <section className="panel">{searchField}</section>}
           {camera && (
-            <Camera requireClear waitForClearOnOpen={!eventId && (active.items.length > 0 || !!last)}
-              paused={ws.paused || !!unknown || !!photo || !!confirmation || picking || returning}
+            <Camera requireClear waitForClearOnOpen={clearBeforeCount || (!eventId && (active.items.length > 0 || !!last))}
+              paused={ws.paused || !!unknown || !!photo || !!confirmation || picking || returning || adding}
               onCode={scan} onClose={() => { setCamera(false); setUnknown(""); setPicking(false); }}>
               {pickupNotice && <p className="notice" role="status">{pickupNotice}</p>}
               {recent && (
@@ -178,19 +226,39 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
               )}
             </Camera>
           )}
-          {unknown && (
+          {unknown && !adding && (
             <section className="notice warning">
               <p role="status">{eventId ? "備貨清單" : "本輪清單"}找不到條碼 {unknown}。請核對吊牌，或手動輸入已有的完整商品 ID。</p>
               <button onClick={() => setUnknown("")}>繼續掃碼</button>
+              {!eventId && <button disabled={ws.locked} onClick={() => { setCamera(false); setAdding(true); }}>
+                新增商品
+              </button>}
             </section>
           )}
+          {adding && <AddWarehouseProduct code={unknown} locked={ws.locked}
+            onClose={() => { setAdding(false); setUnknown(""); }}
+            onSave={async (fields) => {
+              const saved = await ws.send("add_product", { ...fields, session, box: id });
+              if (saved) {
+                setNotice(fields.sku + " 已加入庫存清單，請重新掃描吊牌盤點。");
+                setClearBeforeCount(true);
+                try {
+                  const response = await fetch("/api/workspace/inventory", { cache: "no-store" });
+                  if (!response.ok) throw Error();
+                  setUpdatedInventory((await response.json()).data);
+                } catch {
+                  setUpdatedInventory(null);
+                  router.refresh();
+                }
+              }
+              return saved;
+            }} />}
           <section className="panel">
             <div className="bar">
               <h2>這箱的實盤清單</h2>
               <strong>{active.items.length} 個品項 · {boxTotal(active)} 件</strong>
             </div>
             {!active.items.length && <p className="muted">逐件掃描吊牌，商品會出現在這裡。</p>}
-            {searchField}
             <ul className="box-items">
               {visibleItems.map((item) => (
                 <li key={item.id}>
@@ -204,30 +272,6 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
                 </li>
               ))}
             </ul>
-            {confirmation ? (
-              <div className="notice warning">
-                <p>{confirmation === "discard" ? "放棄這次已掃的件數，保留上次確認的箱內清單。"
-                  : active.items.length ? "將商品放回這箱後，確認更新箱內清單。" : "請確認這箱目前是空箱。"}</p>
-                <div className="actions">
-                  <button className="primary" disabled={ws.locked} onClick={() => void finish()}>
-                    {confirmation === "discard" ? "確認放棄" : active.items.length ? "確認完成這箱" : "確認空箱"}</button>
-                  <button disabled={ws.locked} onClick={() => setConfirmation(null)}>繼續盤這箱</button>
-                </div>
-              </div>
-            ) : (
-              <div className="actions">
-                {!camera && <button disabled={ws.locked} onClick={() => setCamera(true)}>掃吊牌</button>}
-                <button className="primary" disabled={ws.locked || !!unknown} onClick={() => {
-                  setCamera(false);
-                  setConfirmation("finish");
-                }}>完成這箱</button>
-                <button disabled={ws.locked} onClick={() => {
-                  setCamera(false);
-                  setUnknown("");
-                  setConfirmation("discard");
-                }}>放棄暫存</button>
-              </div>
-            )}
           </section>
         </>
       ) : (
@@ -240,7 +284,6 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
             <>
               <p className="muted">更新 {taipei(confirmed.confirmed_at)}</p>
               {!confirmed.items.length && <p>這箱目前是空箱。</p>}
-              {searchField}
               <ul className="box-items">
                 {visibleItems.map((item) => (
                   <li key={item.id}>
@@ -271,14 +314,6 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
             <p className="muted">{eventId ? "匯入活動備貨清單後，就能掃描這箱。" : "開始一輪日常庫存盤點後，就能掃描這箱。"}</p>
           )}
           {writable && session && !readyToCount && <p className="notice">盤點清單已更新，請重新整理後開始掃碼。</p>}
-          <div className="actions">
-            {readyToCount && !settings && !moving && (
-              <button className="primary" disabled={ws.locked} onClick={() => void start()}>
-                {draft || canResume ? "繼續盤這箱" : eventId && confirmed ? "重新盤這箱" : "開始盤這箱"}
-              </button>
-            )}
-            {confirmed && !label && !settings && !moving && <button onClick={() => setLabel(true)}>列印 QR 標籤</button>}
-          </div>
         </section>
       )}
       {label && <BoxLabel boxes={boxLabel} eventId={eventId} onClose={() => setLabel(false)} />}

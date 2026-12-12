@@ -638,7 +638,7 @@ try {
   await coatLocations.getByRole("link", { name: "BOX-001 · 1 件（盤點中）" }).click();
   await page.getByRole("heading", { name: "BOX-001", exact: true }).waitFor();
   await page.evaluate(installCamera);
-  await page.getByRole("button", { name: "繼續盤這箱", exact: true }).click();
+  await page.getByRole("button", { name: "繼續盤點", exact: true }).click();
   await page.getByText(cameraReady, { exact: true }).waitFor();
   await scanBoxTag("4006381333931", "測試襯衫", 1);
   const searchBox = page.getByRole("searchbox", { name: "搜尋箱內商品" });
@@ -656,6 +656,16 @@ try {
   await page.getByText("箱內沒有符合的商品。", { exact: true }).waitFor();
   await searchBox.fill("");
   assert.equal(await boxItems.count(), 2);
+  await page.getByRole("button", { name: "掃碼搜尋", exact: true }).click();
+  const boxLookup = page.getByRole("region", { name: "條碼搜尋", exact: true });
+  await boxLookup.getByText("對準商品條碼，搜尋結果會顯示在下方。").waitFor();
+  await page.evaluate(() => { window.testTag = "5901234123457"; });
+  await boxLookup.waitFor({ state: "hidden" });
+  assert.equal(await searchBox.inputValue(), photoSku);
+  assert.equal(await boxItems.count(), 1);
+  assert.equal(await boxItems.first().getByText("1 件", { exact: true }).count(), 1);
+  await page.evaluate(() => { window.testTag = ""; });
+  await searchBox.fill("");
   const mixedUrl = page.url();
   await page.getByRole("button", { name: "列印 QR 標籤" }).click();
   const printed = page.getByRole("region", { name: "QR 標籤預覽" });
@@ -693,7 +703,7 @@ try {
   await page.getByText("1 個品項 · 1 件", { exact: true }).waitFor();
   await finishBox();
   await page.getByText("1 個品項 · 1 件", { exact: true }).waitFor();
-  await page.getByRole("button", { name: "繼續盤這箱", exact: true }).click();
+  await page.getByRole("button", { name: "繼續盤點", exact: true }).click();
   await page.getByRole("heading", { name: "這箱的實盤清單", exact: true }).waitFor();
   await page.getByText("1 個品項 · 1 件", { exact: true }).waitFor();
   await page.getByText(cameraReady, { exact: true }).waitFor();
@@ -956,7 +966,7 @@ try {
     assert.equal(response.status(),200,path);
     return (await response.json()).data;
   };
-  await page.getByRole("button", { name: "繼續盤這箱", exact: true }).click();
+  await page.getByRole("button", { name: "繼續盤點", exact: true }).click();
   await page.getByText(cameraReady, { exact: true }).waitFor();
   await scanBoxTag("5901234123457", "測試外套", 3);
   await page.getByRole("button", { name: /減 1 件 · 測試外套/ }).click();
@@ -975,6 +985,32 @@ try {
   assert.equal((await readPickup(pickupTargetPath)).confirmed.items[0].qty,1);
   assert.equal((await readPickup("/api/workspace/inventory")).rows.find((row)=>row.product_id===photoSku).qty,2);
   console.log("PASS pickup: one box entry, Taiwan shortage, cancel, and atomic one-piece transfer.");
+  await page.goto(app.base + "/inventory");
+  await page.getByRole("heading", { name: "台灣庫存盤點", exact: true }).waitFor();
+  await page.evaluate(installCamera);
+  await page.getByRole("button", { name: "掃碼搜尋", exact: true }).click();
+  const inventoryLookup = page.getByRole("region", { name: "條碼搜尋", exact: true });
+  await inventoryLookup.getByText("對準商品條碼，搜尋結果會顯示在下方。").waitFor();
+  await page.evaluate(() => { window.testTag = "5901234123457"; });
+  await inventoryLookup.waitFor({ state: "hidden" });
+  const productSearch = page.getByRole("searchbox", { name: "搜尋商品" });
+  assert.equal(await productSearch.inputValue(), "5901234123457");
+  assert.equal((await readPickup("/api/workspace/inventory")).rows.find((row)=>row.product_id===photoSku).qty,2);
+  const coatBoxes = page.locator(".stock-row").filter({ hasText: "測試外套" });
+  await coatBoxes.getByText(/另有 \d 箱/).click();
+  assert.ok(await coatBoxes.getByRole("list", { name: "其他所在箱" }).isVisible());
+  await productSearch.fill("12014010202415");
+  await page.getByRole("button", { name: "新增商品", exact: true }).click();
+  const addProduct = page.getByRole("region", { name: "新增至庫存清單" });
+  assert.equal(await addProduct.getByLabel("商品 ID").inputValue(),"12014010202415");
+  await addProduct.getByLabel("商品名").fill("測試清單新商品");
+  await addProduct.getByLabel("顏色").fill("黑");
+  await addProduct.getByLabel("尺寸").fill("M");
+  await addProduct.getByRole("button", { name: "加入庫存清單", exact: true }).click();
+  await page.locator(".stock-row").filter({ hasText: "測試清單新商品" }).getByText("未盤點", { exact: true }).waitFor();
+  const added = (await readPickup("/api/workspace/inventory")).rows.find((row) => row.product_id === "12014010202415");
+  assert.deepEqual([added.qty, added.counted], [0, false]);
+  console.log("PASS barcode search remains read-only; multiple boxes and adding uncounted products.");
   assert.deepEqual(jsErrors, []);
   console.log(
     "PASS popup flow: separate ledger, Japanese return, export, archive; 375/390/768 px layouts.",

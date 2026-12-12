@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import type { ComponentProps } from "react";
 import type { EventCount, EventCountRow } from "@/lib/warehouse/activity";
@@ -20,11 +20,11 @@ type Props = {
   locked: boolean;
   paused: boolean;
   saveStatus: ComponentProps<typeof SaveState>;
-  onStart: () => void;
+  lookupOpen: boolean;
 };
 
 export default function EventStockCount({
-  boxesHref, pickingItems, ledgerItems, count, write, send, locked, paused, saveStatus, onStart,
+  boxesHref, pickingItems, ledgerItems, count, write, send, locked, paused, saveStatus, lookupOpen,
 }: Props) {
   const [camera, setCamera] = useState(false);
   const [recentSku, setRecentSku] = useState("");
@@ -38,14 +38,19 @@ export default function EventStockCount({
   const [notice, setNotice] = useState("");
   const [limit, setLimit] = useState(30);
   const active = count?.status === "active";
-  const showCamera = camera && active && write;
+  const showCamera = camera && active && write && !lookupOpen;
   const rows = count?.rows ?? [];
   const recent = rows.find((row) => row.sku === recentSku);
   const unchecked = rows.filter((row) => row.actual === null).length;
   const total = rows.reduce((sum, row) => sum + (row.actual ?? 0), 0);
+  useEffect(() => {
+    if (lookupOpen) {
+      setCamera(false);
+      setOutside("");
+    }
+  }, [lookupOpen]);
 
   async function start() {
-    onStart();
     setNotice("");
     if (await send("count_start", {})) {
       setRecentSku("");
@@ -104,11 +109,11 @@ export default function EventStockCount({
       {!showCamera && (
         <div className="actions">
           {write && (!active ? (
-            <button className="primary" onClick={() => void start()} disabled={locked}>
+            <button className="primary" onClick={() => void start()} disabled={locked || lookupOpen}>
               {count ? "開始新一輪盤點" : "開始活動盤點"}
             </button>
           ) : (
-            <button className="primary" onClick={() => { setClosing(null); setEditing(null); setCamera(true); }} disabled={locked}>
+            <button className="primary" onClick={() => { setClosing(null); setEditing(null); setCamera(true); }} disabled={locked || lookupOpen}>
               繼續掃碼
             </button>
           ))}

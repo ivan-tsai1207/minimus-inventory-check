@@ -14,6 +14,7 @@ const names: Record<string, string> = {
   link: "確認條碼並掃碼",
   set: "修改盤點",
   unknown: "新增待確認品項",
+  add_product: "加入庫存清單",
   review: "確認商品",
   restore: "恢復未盤點",
   box_finish: "完成箱內盤點",

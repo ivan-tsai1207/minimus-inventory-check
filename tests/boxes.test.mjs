@@ -189,3 +189,38 @@ test("箱子清單讀取即時暫存，商品所在箱分別標記盤點中和�
     await db.close();
   }
 });
+
+test("新增庫存商品保留未盤點，重送與條碼衝突不改件數", async () => {
+  const db = await database();
+  const query = async (sql, args) => (await db.query(sql, args)).rows[0].v;
+  const add = (data, key = crypto.randomUUID()) =>
+    query("select warehouse_add_product($1,$2::jsonb) v", [key, JSON.stringify(data)]);
+  const write = (action, data) => query("select warehouse_box_write($1,$2,$3::jsonb) v",
+    [crypto.randomUUID(), action, JSON.stringify(data)]);
+  try {
+    const { session } = await command(db, "inventory", "start", {
+      title: "新增品項試盤", source: "fixture", asOf: "2026-12-12T00:00:00Z", mapping: {},
+      items: [{ id: "A", name: "外套", expected: 1, barcode: "12345" }],
+    });
+    const { box } = await write("create", { location: "ZENLET", label: "BOX-001" });
+    const { count } = await write("begin", { session, box });
+    const fields = { session, box, sku: "0012", name: "測試商品", color: "黑", size: "L", code: "225566" };
+    await assert.rejects(add({ ...fields, code: "12345" }), /CODE_CONFLICT/);
+    const key = crypto.randomUUID();
+    const receipt = await add(fields, key);
+    assert.equal(receipt.box, box);
+    assert.deepEqual(await add(fields, key), receipt);
+    await assert.rejects(add(fields), /PRODUCT_ALREADY_LISTED/);
+    const { rows } = await query("select warehouse_snapshot() v");
+    const row = rows.find((entry) => entry.product_id === fields.sku);
+    assert.equal(rows.length, 2);
+    assert.deepEqual([row.counted, row.qty, row.expected_qty, row.codes], [false, 0, null, ["225566"]]);
+    assert.deepEqual((await query("select warehouse_box_snapshot($1) v", [box])).draft.items, []);
+    await write("scan", { session, box, count, row: receipt.row, code: "225566" });
+    assert.equal((await query("select warehouse_box_snapshot($1) v", [box])).draft.items[0].qty, 1);
+    await db.exec("reset role; update members set role='viewer'; set role authenticated");
+    await assert.rejects(add({ ...fields, sku: "B" }), /FORBIDDEN/);
+  } finally {
+    await db.close();
+  }
+});

@@ -134,6 +134,18 @@ export async function localApp({
         return answer((await result("select warehouse_box_write($1,$2,$3::jsonb) v", [
           body.p_request, body.p_action, JSON.stringify(body.p_data),
         ]))[0].v);
+      if (path === "/rest/v1/rpc/warehouse_add_product")
+        return answer((await result("select warehouse_add_product($1,$2::jsonb) v", [
+          body.p_request, JSON.stringify(body.p_data),
+        ]))[0].v);
+      if (path === "/rest/v1/product_codes" || path === "/rest/v1/popup_pick_codes") {
+        const code = url.searchParams.get("code")?.slice(3);
+        const found = path.endsWith("/product_codes")
+          ? await result("select product_id sku from product_codes where code=$1", [code])
+          : await result("select sku from popup_pick_codes where code=$1 and event_id=$2",
+            [code, url.searchParams.get("event_id")?.slice(3)]);
+        return answer(found);
+      }
       if (path === "/rest/v1/rpc/activity_packing_snapshot")
         return answer((await result("select activity_packing_snapshot($1,$2) v", [
           body.p_event, body.p_box || null,

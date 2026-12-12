@@ -38,6 +38,7 @@ const messages: Record<string, string> = {
   COUNT_CLOSED: "這次活動盤點已結束，請重新核對。",
   COUNT_EMPTY: "請至少掃描一件活動商品，或取消這次盤點。",
   COUNT_UNKNOWN: "找不到這個條碼。請核對吊牌，或先手動新增活動品項再掃。",
+  PRODUCT_ALREADY_LISTED: "這個商品已在本輪庫存清單，請用商品 ID 搜尋。",
   ALREADY_UNCOUNTED: "這個品項目前已是未盤點。",
   BOX_COUNT_CLOSED: "這箱的盤點已結束，請重新核對。",
   BOX_CONFIRM_EMPTY: "請先確認這箱是空箱。",
@@ -96,6 +97,15 @@ export async function GET(req: Request, ctx: Context) {
   const boxId = domain === "boxes" || domain === "packing" ? requestedBox(params) : undefined;
   if (eventId === null) return reply({ error: "活動編號無效。" }, 400);
   if (boxId === null) return reply({ error: "箱號連結無效。" }, 400);
+  const barcode = params.get("barcode");
+  if (barcode !== null && (domain === "boxes" || domain === "packing")) {
+    if (!barcode.trim() || barcode.length > 200) return reply({ error: messages.INVALID_CODE }, 400);
+    const code = barcode.trim();
+    const result = domain === "packing"
+      ? await auth.supabase.from("popup_pick_codes").select("sku").eq("event_id", eventId).eq("code", code).maybeSingle()
+      : await auth.supabase.from("product_codes").select("sku:product_id").eq("code", code).maybeSingle();
+    return result.error ? reply({ error: "無法讀取條碼。" }, 503) : reply({ sku: result.data?.sku ?? code });
+  }
   const pickupSku = params.get("activityPickup");
   if (domain === "inventory" && pickupSku !== null) {
     if (!pickupSku.trim() || pickupSku.length > 200) return reply({ error: messages.INVALID_PRODUCT }, 400);
@@ -226,6 +236,8 @@ export async function POST(req: Request, ctx: Context) {
     : "activity_write";
   const { data, error } = domain === "boxes" && body.action === "pickup_activity"
     ? await auth.supabase.rpc("activity_pickup_from_warehouse", { p_request: body.key, p_data: body.data })
+    : (domain === "inventory" || domain === "boxes") && body.action === "add_product"
+    ? await auth.supabase.rpc("warehouse_add_product", { p_request: body.key, p_data: body.data })
     : body.action === "restore" && (domain === "inventory" || domain === "event")
     ? await auth.supabase.rpc(
         domain === "inventory" ? "restore_inventory_row" : "restore_event_count_row",

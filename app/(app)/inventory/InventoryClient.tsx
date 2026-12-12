@@ -12,6 +12,7 @@ import SaveState from "../components/SaveState";
 import { CountRows, ExportCount } from "../components/CountRows";
 import { EditRow } from "./Editors";
 import { ProductPhotoDialog } from "../components/ProductPhoto";
+import AddWarehouseProduct from "./AddWarehouseProduct";
 
 export default function InventoryClient({
   initial,
@@ -28,6 +29,7 @@ export default function InventoryClient({
   const [edit, setEdit] = useState<CountRow | null>(null),
     [closing, setClosing] = useState<"finish" | "cancel" | null>(null);
   const [photoRowId, setPhotoRowId] = useState<string | null>(null);
+  const [newProductCode, setNewProductCode] = useState<string | null>(null);
   const [notice, setNotice] = useState(""),
     editRef = useRef<HTMLDivElement>(null);
   const rows = s?.rows || [],
@@ -43,6 +45,7 @@ export default function InventoryClient({
     setEdit(null);
     setClosing(null);
     setPhotoRowId(null);
+    setNewProductCode(null);
   }, [s?.id]);
   function editItem(row: CountRow) {
     setEdit(row);
@@ -175,8 +178,24 @@ export default function InventoryClient({
                 sourceMapping={s.source_mapping}
                 onEdit={role === "viewer" ? undefined : editItem}
                 onPhotoOpen={(row) => setPhotoRowId(row.id)}
+                onAdd={role === "viewer" ? undefined : (code) => {
+                  setNewProductCode(code);
+                  setEdit(null);
+                  requestAnimationFrame(() => document.getElementById("new-warehouse-product")?.scrollIntoView());
+                }}
                 locked={ws.locked}
               />
+              {newProductCode !== null && (
+                <div id="new-warehouse-product">
+                  <AddWarehouseProduct key={newProductCode} code={newProductCode} locked={ws.locked}
+                    onClose={() => setNewProductCode(null)}
+                    onSave={async (fields) => {
+                      const saved = await ws.send("add_product", { session: s.id, ...fields });
+                      if (saved) setNotice(fields.sku + " 已加入庫存清單。");
+                      return saved;
+                    }} />
+                </div>
+              )}
               <details className="panel">
                 <summary>其他盤點操作</summary>
                 <div className="actions">

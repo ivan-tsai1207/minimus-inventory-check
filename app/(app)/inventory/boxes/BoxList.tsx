@@ -4,11 +4,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { boxPath, type BoxSnapshot } from "@/lib/warehouse/boxes";
-import { stockLocations, taipei } from "@/lib/warehouse/model";
+import { matches, stockLocations, taipei } from "@/lib/warehouse/model";
 import { useWorkspace } from "@/lib/warehouse/useWorkspace";
 import SaveState from "../../components/SaveState";
 import ImportList from "../../components/ImportList";
 import { ProductTitle } from "../../components/CountRows";
+import ProductSearch, { resolveWorkspaceBarcode } from "../../components/ProductSearch";
 import BoxLabel, { type LabelBox } from "./BoxLabel";
 
 const status = { draft: "盤點中", confirmed: "本輪已完成", pending: "本輪未盤" };
@@ -25,6 +26,7 @@ export default function BoxList({ actor, initial, writable }: {
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
   const [quantityFilter, setQuantityFilter] = useState(-1);
+  const [query, setQuery] = useState("");
   const [created, setCreated] = useState<{ label: string; location?: string } | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [checked, setChecked] = useState(new Set<string>());
@@ -38,7 +40,7 @@ export default function BoxList({ actor, initial, writable }: {
   const quantityColumns = data.plan?.quantity_columns ?? [];
   const effectiveFilter = quantityColumns[quantityFilter] ? quantityFilter : -1;
   const checklist = (data.checklist ?? []).filter((item) =>
-    effectiveFilter < 0 || (item.quantities?.[effectiveFilter] ?? 0) > 0);
+    matches(item, query) && (effectiveFilter < 0 || (item.quantities?.[effectiveFilter] ?? 0) > 0));
 
   useEffect(() => {
     if (!created) return;
@@ -195,6 +197,9 @@ export default function BoxList({ actor, initial, writable }: {
             }} />
           ) : data.plan ? (
             <>
+              <ProductSearch label="搜尋備貨商品" placeholder="品名、商品 ID、顏色或尺寸" value={query}
+                onChange={setQuery}
+                resolveCode={(code) => resolveWorkspaceBarcode("/api/workspace/packing?eventId=" + event.id, code)} />
               {quantityColumns.length > 1 && (
                 <label className="packing-filter">
                   按數量欄篩選

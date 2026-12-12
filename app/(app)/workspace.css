@@ -654,6 +654,36 @@
   text-decoration: underline;
   text-underline-offset: .18em;
 }
+.work .stock-more-boxes {
+  margin-top: .2rem;
+}
+.work .stock-more-boxes ul {
+  padding-top: .35rem;
+}
+.work .product-search {
+  min-width: 0;
+}
+.work .product-search-controls {
+  display: flex;
+  align-items: end;
+  gap: .45rem;
+}
+.work .product-search-controls label {
+  min-width: 0;
+  flex: 1;
+}
+.work .product-search-controls button {
+  flex-shrink: 0;
+  padding-inline: .65rem;
+}
+.work .product-search .camera {
+  margin: .6rem 0;
+}
+@media (max-width: 420px) {
+  .work .stock-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .work .stock-row .quantities {
   gap: 1px;
   background: var(--border);
