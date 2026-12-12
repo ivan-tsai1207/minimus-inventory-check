@@ -30,6 +30,7 @@ export default function InventoryClient({
     [closing, setClosing] = useState<"finish" | "cancel" | null>(null);
   const [photoRowId, setPhotoRowId] = useState<string | null>(null);
   const [newProductCode, setNewProductCode] = useState<string | null>(null);
+  const addRef = useRef<HTMLDivElement>(null);
   const [notice, setNotice] = useState(""),
     editRef = useRef<HTMLDivElement>(null);
   const rows = s?.rows || [],
@@ -173,29 +174,6 @@ export default function InventoryClient({
           </div>
           {!closing && (
             <>
-              <CountRows
-                rows={rows}
-                sourceMapping={s.source_mapping}
-                onEdit={role === "viewer" ? undefined : editItem}
-                onPhotoOpen={(row) => setPhotoRowId(row.id)}
-                onAdd={role === "viewer" ? undefined : (code) => {
-                  setNewProductCode(code);
-                  setEdit(null);
-                  requestAnimationFrame(() => document.getElementById("new-warehouse-product")?.scrollIntoView());
-                }}
-                locked={ws.locked}
-              />
-              {newProductCode !== null && (
-                <div id="new-warehouse-product">
-                  <AddWarehouseProduct key={newProductCode} code={newProductCode} locked={ws.locked}
-                    onClose={() => setNewProductCode(null)}
-                    onSave={async (fields) => {
-                      const saved = await ws.send("add_product", { session: s.id, ...fields });
-                      if (saved) setNotice(fields.sku + " 已加入庫存清單。");
-                      return saved;
-                    }} />
-                </div>
-              )}
               <details className="panel">
                 <summary>其他盤點操作</summary>
                 <div className="actions">
@@ -212,6 +190,29 @@ export default function InventoryClient({
                   )}
                 </div>
               </details>
+              {newProductCode !== null && (
+                <div ref={addRef}>
+                  <AddWarehouseProduct key={newProductCode} code={newProductCode} locked={ws.locked}
+                    onClose={() => setNewProductCode(null)}
+                    onSave={async (fields) => {
+                      const saved = await ws.send("add_product", { session: s.id, ...fields });
+                      if (saved) setNotice(fields.sku + " 已加入庫存清單。");
+                      return saved;
+                    }} />
+                </div>
+              )}
+              <CountRows
+                rows={rows}
+                sourceMapping={s.source_mapping}
+                onEdit={role === "viewer" ? undefined : editItem}
+                onPhotoOpen={(row) => setPhotoRowId(row.id)}
+                onAdd={role === "viewer" ? undefined : (code) => {
+                  setNewProductCode(code);
+                  setEdit(null);
+                  requestAnimationFrame(() => addRef.current?.scrollIntoView({ block: "start" }));
+                }}
+                locked={ws.locked}
+              />
             </>
           )}
           {closing && (

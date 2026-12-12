@@ -180,6 +180,7 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
           {canManage && <button disabled={ws.locked || searching} onClick={() => { setLabel(false); setSettings(true); }}>箱子設定</button>}
         </div>
       )}
+      {label && <BoxLabel boxes={boxLabel} eventId={eventId} onClose={() => setLabel(false)} />}
       {settings && canManage && (
         <BoxSettings box={box} hasItems={!!confirmed?.items.length} hasDraft={!!draft}
           locked={ws.locked} send={manage} onClose={() => setSettings(false)} />
@@ -321,7 +322,6 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
           {writable && session && !readyToCount && <p className="notice">盤點清單已更新，請重新整理後開始掃碼。</p>}
         </section>
       )}
-      {label && <BoxLabel boxes={boxLabel} eventId={eventId} onClose={() => setLabel(false)} />}
       {photo && <ProductPhotoDialog key={photo.product_id} row={photo} onClose={() => setPhoto(null)} />}
     </main>
   );

@@ -136,6 +136,7 @@ export default function EventStockCount({
               </button>
             </>
           )}
+          {rows.length > limit && <button onClick={() => setLimit(limit + 30)}>顯示更多盤點品項</button>}
         </div>
       )}
       {showCamera && (
@@ -250,7 +251,6 @@ export default function EventStockCount({
           ))}
         </ul>
       )}
-      {!showCamera && rows.length > limit && <button onClick={() => setLimit(limit + 30)}>顯示更多盤點品項</button>}
     </section>
   );
 }

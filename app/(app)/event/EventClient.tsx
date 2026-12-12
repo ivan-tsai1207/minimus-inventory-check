@@ -107,6 +107,9 @@ export default function EventClient({
             onClick={() => { setSettingsOpen(!settingsOpen); setManagement(null); }}>
             活動設定
           </button>}
+          <button onClick={() => void download()} disabled={ws.locked || exporting} aria-busy={exporting}>
+            {exporting ? "正在匯出…" : "匯出活動及歸還 Excel"}
+          </button>
         </div>
       </header>
       <SaveState {...ws} />
@@ -161,6 +164,17 @@ export default function EventClient({
           )}
         </section>
       )}
+      {write && manage && (
+        <details className="panel" open={event.items.length ? undefined : true}>
+          <summary>從試算表加入活動品項</summary>
+          <ImportList
+            mode="event"
+            locked={ws.locked}
+            onStart={(b) => ws.send("import", b)}
+          />
+        </details>
+      )}
+      {write && <AddItem send={ws.send} locked={ws.locked} />}
       {write || event.stock_count ? (
         <EventStockCount
           boxesHref={eventBoxesPath(event.id)}
@@ -199,15 +213,6 @@ export default function EventClient({
         {event.expected_japan !== null && japan !== event.expected_japan && (
           <p className="muted">請依來貨明細核對，目前登記 {japan} 件。</p>
         )}
-        <div className="actions">
-          <button
-            onClick={() => void download()}
-            disabled={ws.locked || exporting}
-            aria-busy={exporting}
-          >
-            {exporting ? "正在匯出…" : "匯出活動及歸還 Excel"}
-          </button>
-        </div>
       </section>
       {event.archived_at && (
         <p className="notice">
@@ -220,17 +225,6 @@ export default function EventClient({
           {notice}
         </p>
       )}
-      {write && manage && (
-        <details className="panel" open={event.items.length ? undefined : true}>
-          <summary>從試算表加入活動品項</summary>
-          <ImportList
-            mode="event"
-            locked={ws.locked}
-            onStart={(b) => ws.send("import", b)}
-          />
-        </details>
-      )}
-      {write && <AddItem send={ws.send} locked={ws.locked} />}
       <div ref={editor}>
         {item && (
           <section className="panel attention">
@@ -292,7 +286,10 @@ export default function EventClient({
         )}
       </div>
       <section className="panel">
-        <h2>活動品項 · {event.items.length}</h2>
+        <div className="bar">
+          <h2>活動品項 · {event.items.length}</h2>
+          {found.length > limit && <button onClick={() => setLimit(limit + 30)}>顯示更多</button>}
+        </div>
         <ProductSearch label="搜尋商品" placeholder="商品 ID、品名或規格" value={query}
           onChange={(value) => { setQuery(value); setLimit(30); }} onOpenChange={setLookupOpen} />
         <ul className="product-list event-items">
@@ -314,9 +311,6 @@ export default function EventClient({
           ))}
         </ul>
         {!found.length && <p>沒有符合的活動品項。</p>}
-        {found.length > limit && (
-          <button onClick={() => setLimit(limit + 30)}>顯示更多</button>
-        )}
       </section>
     </main>
   );

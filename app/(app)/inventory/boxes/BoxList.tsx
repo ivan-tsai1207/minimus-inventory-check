@@ -65,8 +65,15 @@ export default function BoxList({ actor, initial, writable }: {
       </Link>
       <header className="page-head">
         <div>{event && <p className="kicker">{event.name}</p>}<h1>{event ? "備貨清單與裝箱" : "按箱盤點"}</h1></div>
-        {canWrite && !adding && !importing && !selecting && (
-          <button className="primary" onClick={() => setAdding(true)}>新增箱子</button>
+        {canWrite && !adding && !selecting && (
+          <div className="actions">
+            {!importing && <button className="primary" onClick={() => setAdding(true)}>新增箱子</button>}
+            {event && (
+              <button type="button" aria-expanded={importing} onClick={() => setImporting(!importing)}>
+                {importing ? "關閉匯入" : data.plan ? "重新匯入備貨清單" : "匯入備貨清單"}
+              </button>
+            )}
+          </div>
         )}
       </header>
       <SaveState {...ws} />
@@ -98,6 +105,22 @@ export default function BoxList({ actor, initial, writable }: {
             </div>
           </form>
         </section>
+      )}
+      {event && importing && (
+        <ImportList mode="packing" locked={ws.locked} onStart={async ({ items, quantityColumns }) => {
+          const saved = await ws.send("import", {
+            quantityColumns,
+            items: items.map(({ id, name, color, size, barcode, expected, packingQuantities }) => ({
+              id, name, color, size, barcode, expected, quantities: packingQuantities,
+            })),
+            version: data.plan?.version ?? 0,
+          });
+          if (saved) {
+            setImporting(false);
+            setQuantityFilter(-1);
+          }
+          return saved;
+        }} />
       )}
       <section className="panel">
         <div className="bar">
@@ -170,32 +193,12 @@ export default function BoxList({ actor, initial, writable }: {
           );
         })}
       </section>
-      {event && (
+      {event && !importing && (
         <section className="panel" aria-label="本場備貨清單">
           <div className="bar">
             <h2>本場備貨清單</h2>
-            {canWrite && !selecting && !adding && (
-              <button onClick={() => setImporting(!importing)}>
-                {importing ? "關閉匯入" : data.plan ? "重新匯入備貨清單" : "匯入備貨清單"}
-              </button>
-            )}
           </div>
-          {importing ? (
-            <ImportList mode="packing" locked={ws.locked} onStart={async ({ items, quantityColumns }) => {
-              const saved = await ws.send("import", {
-                quantityColumns,
-                items: items.map(({ id, name, color, size, barcode, expected, packingQuantities }) => ({
-                  id, name, color, size, barcode, expected, quantities: packingQuantities,
-                })),
-                version: data.plan?.version ?? 0,
-              });
-              if (saved) {
-                setImporting(false);
-                setQuantityFilter(-1);
-              }
-              return saved;
-            }} />
-          ) : data.plan ? (
+          {data.plan ? (
             <>
               <ProductSearch label="搜尋備貨商品" placeholder="品名、商品 ID、顏色或尺寸" value={query}
                 onChange={setQuery}

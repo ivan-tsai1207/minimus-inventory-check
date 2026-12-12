@@ -398,40 +398,6 @@ export default function ImportList({
                 ))}
               </details>
             )}
-            {!!parsed.items.length && (
-              <>
-                <h3>預覽 · {parsed.items.length} 個品項</h3>
-                {parsed.locationMapping.locationColumns && (
-                  <p>
-                    各地參考 ·{" "}
-                    {parsed.locationMapping.locationColumns.join(" ／ ")}
-                  </p>
-                )}
-                <ul className="preview">
-                  {parsed.items.slice(0, 3).map((p, i) => (
-                    <li key={i}>
-                      <strong>{p.name}</strong> · {p.color || "未提供"}／
-                      {p.size || "未提供"}
-                      <br />
-                      <small>
-                        {p.id}　
-                        {mode === "packing" ? p.packingQuantities?.flatMap((quantity, index) =>
-                          quantity > 0 ? [packingColumnName(header, packingSelections[index].index) + " " + quantity + " 件"] : [],
-                        ).join(" ／ ")
-                          : mode === "inventory"
-                          ? "參考 " + (p.expected ?? "未提供")
-                          : "日本 " +
-                            (p.japan ?? "—") +
-                            "／台灣 " +
-                            (p.taiwan ?? "—") +
-                            "／應還 " +
-                            (p.planned ?? "待確認")}
-                      </small>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
             {mode === "inventory" ? (
               <details>
                 <summary>盤點名稱與基準時間</summary>
@@ -510,6 +476,40 @@ export default function ImportList({
             >
               {mode === "packing" ? "確認匯入備貨清單" : mode === "inventory" ? "確認清單並開始盤點" : "建立活動明細"}
             </button>
+            {!!parsed.items.length && (
+              <>
+                <h3>預覽 · {parsed.items.length} 個品項</h3>
+                {parsed.locationMapping.locationColumns && (
+                  <p>
+                    各地參考 ·{" "}
+                    {parsed.locationMapping.locationColumns.join(" ／ ")}
+                  </p>
+                )}
+                <ul className="preview">
+                  {parsed.items.slice(0, 3).map((p, i) => (
+                    <li key={i}>
+                      <strong>{p.name}</strong> · {p.color || "未提供"}／
+                      {p.size || "未提供"}
+                      <br />
+                      <small>
+                        {p.id}　
+                        {mode === "packing" ? p.packingQuantities?.flatMap((quantity, index) =>
+                          quantity > 0 ? [packingColumnName(header, packingSelections[index].index) + " " + quantity + " 件"] : [],
+                        ).join(" ／ ")
+                          : mode === "inventory"
+                          ? "參考 " + (p.expected ?? "未提供")
+                          : "日本 " +
+                            (p.japan ?? "—") +
+                            "／台灣 " +
+                            (p.taiwan ?? "—") +
+                            "／應還 " +
+                            (p.planned ?? "待確認")}
+                      </small>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
           </>
         )}
       </fieldset>

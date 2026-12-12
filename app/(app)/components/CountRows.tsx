@@ -156,6 +156,7 @@ export function CountRows({
           <span className="muted">{filtered.length} 個品項</span>
           {onAdd && <button type="button" disabled={locked}
             onClick={() => onAdd(/^[\w-]+$/.test(query.trim()) ? query.trim() : "")}>新增商品</button>}
+          {limit < filtered.length && <button onClick={() => setLimit(limit + 35)}>顯示更多</button>}
         </div>
       </div>
       <div className="inline stock-filters">
@@ -186,6 +187,11 @@ export function CountRows({
         {filtered.slice(0, limit).map((r) => (
           <li key={r.id} className="stock-row">
             <ProductTitle row={r} onPhotoOpen={onPhotoOpen} />
+            {onEdit && (
+              <button className="stock-edit" disabled={locked} onClick={() => onEdit(r)}>
+                {pendingReview(r) ? "核對商品" : "修改數量或備註"}
+              </button>
+            )}
             <span
               className={
                 "tag stock-status " +
@@ -221,23 +227,11 @@ export function CountRows({
               </small>
             )}
             {r.note && <p className="stock-note">備註 · {r.note}</p>}
-            {onEdit && (
-              <button
-                className="stock-edit"
-                disabled={locked}
-                onClick={() => onEdit(r)}
-              >
-                {pendingReview(r) ? "核對商品" : "修改數量或備註"}
-              </button>
-            )}
             {(r.counted || r.last_edited_at) && <RowLog id={r.id} />}
           </li>
         ))}
       </ul>
       {!filtered.length && <p className="muted">沒有符合的品項。</p>}
-      {limit < filtered.length && (
-        <button onClick={() => setLimit(limit + 35)}>顯示更多</button>
-      )}
     </section>
   );
 }

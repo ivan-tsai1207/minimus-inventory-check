@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import Camera from "./Camera";
 
 export async function resolveWorkspaceBarcode(path: string, code: string) {
@@ -19,6 +19,8 @@ export default function ProductSearch({ label, placeholder, value, onChange, res
   onOpenChange?: (open: boolean) => void;
   disabled?: boolean;
 }) {
+  const inputId = useId();
+  const input = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [reading, setReading] = useState(false);
   const scan = useRef({ version: 0, reading: false });
@@ -31,10 +33,20 @@ export default function ProductSearch({ label, placeholder, value, onChange, res
   return (
     <div className="product-search">
       <div className="product-search-controls">
-        <label>{label}
-          <input type="search" placeholder={placeholder} value={value} disabled={disabled}
-            onChange={(event) => onChange(event.target.value)} />
-        </label>
+        <div className="product-search-field">
+          <label htmlFor={inputId}>{label}</label>
+          <div className="product-search-input">
+            <input ref={input} id={inputId} type="search" placeholder={placeholder} value={value} disabled={disabled}
+              onChange={(event) => onChange(event.target.value)} />
+            {value && (
+              <button type="button" className="product-search-clear" aria-label="清除搜尋" disabled={disabled} onClick={() => {
+                if (open) toggle(false);
+                onChange("");
+                input.current?.focus();
+              }}>×</button>
+            )}
+          </div>
+        </div>
         {!open && <button type="button" disabled={disabled} onClick={() => toggle(true)}>掃碼搜尋</button>}
       </div>
       {open && <Camera searchOnly paused={!!disabled || reading} onClose={() => toggle(false)} onCode={async (code) => {

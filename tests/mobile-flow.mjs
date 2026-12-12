@@ -257,6 +257,8 @@ try {
     buffer: Buffer.from(csv),
   });
   await page.getByLabel("台灣倉庫參考數量").selectOption("4");
+  const startInventory = page.getByRole("button", { name: "確認清單並開始盤點", exact: true });
+  assert.ok((await startInventory.boundingBox()).y < (await page.locator(".preview").boundingBox()).y);
   assert.equal(
     await page.getByLabel("商品 ID", { exact: true }).isVisible(),
     false,
@@ -304,6 +306,11 @@ try {
   await page.unroute("**/api/workspace/inventory", receiptOnlyServer);
   await page.getByRole("button", { name: "重新核對並繼續" }).click();
   await page.getByText("各地參考 · JPass 0 件 ／ ZENLET 2 件").waitFor();
+  const inventoryActions = page.getByText("其他盤點操作", { exact: true });
+  await inventoryActions.click();
+  const topExport = page.getByRole("button", { name: "匯出 Excel", exact: true });
+  assert.ok((await topExport.boundingBox()).y < (await page.locator(".stock-list").boundingBox()).y);
+  await inventoryActions.click();
   assert.deepEqual(
     inventoryRequests,
     ["POST", "GET", "GET:receipt"],
@@ -703,10 +710,14 @@ try {
   assert.equal(await boxItems.first().getByText("1 件", { exact: true }).count(), 1);
   assert.equal(await tones(), beforeSearchTone);
   await page.evaluate(() => { window.testTag = ""; });
-  await searchBox.fill("");
+  await page.getByRole("button", { name: "清除搜尋", exact: true }).click();
+  assert.equal(await searchBox.inputValue(), "");
+  assert.equal(await boxItems.count(), 2);
   const mixedUrl = page.url();
   await page.getByRole("button", { name: "列印 QR 標籤" }).click();
   const printed = page.getByRole("region", { name: "QR 標籤預覽" });
+  assert.ok((await printed.getByRole("button", { name: "列印", exact: true }).boundingBox()).y <
+    (await page.locator(".box-items").boundingBox()).y);
   const qr = printed.getByRole("img", { name: "開啟箱內清單的 QR Code" });
   const qrSource = await qr.getAttribute("src");
   const printedBox = printed.locator("figcaption strong");
@@ -886,7 +897,10 @@ try {
 
   await page.goto(app.base + "/event/2");
   await page.getByRole("link", { name: "備貨清單與裝箱", exact: true }).click();
-  await page.getByRole("button", { name: "匯入備貨清單", exact: true }).click();
+  const packingImport = page.getByRole("button", { name: "匯入備貨清單", exact: true });
+  await packingImport.waitFor();
+  assert.ok((await packingImport.boundingBox()).y < (await page.getByRole("heading", { name: "選擇箱子" }).boundingBox()).y);
+  await packingImport.click();
   await page.locator('input[type="file"]').setInputFiles({
     name: "event-pick.csv",
     mimeType: "text/csv",
@@ -1048,10 +1062,25 @@ try {
   const coatBoxes = page.locator(".stock-row").filter({ hasText: "測試外套" });
   await coatBoxes.getByText(/另有 \d 箱/).click();
   assert.ok(await coatBoxes.getByRole("list", { name: "其他所在箱" }).isVisible());
+  const clearSearch = page.getByRole("button", { name: "清除搜尋", exact: true });
+  for (const width of [320, 390, 768, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    const inputBounds = await productSearch.boundingBox();
+    const clearBounds = await clearSearch.boundingBox();
+    assert.ok(clearBounds.x >= inputBounds.x && clearBounds.x + clearBounds.width <= inputBounds.x + inputBounds.width + 1);
+    assert.ok(clearBounds.y >= inputBounds.y && clearBounds.y + clearBounds.height <= inputBounds.y + inputBounds.height + 1);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await clearSearch.click();
+  assert.equal(await productSearch.inputValue(), "");
+  assert.equal(await clearSearch.count(), 0);
+  assert.equal(await page.locator(".stock-row").count(), 2);
   await productSearch.fill("12014010202415");
   await page.getByRole("button", { name: "新增商品", exact: true }).click();
   const addProduct = page.getByRole("region", { name: "新增至庫存清單" });
   assert.equal(await addProduct.getByLabel("商品 ID").inputValue(),"12014010202415");
+  assert.ok((await addProduct.getByRole("button", { name: "加入庫存清單", exact: true }).boundingBox()).y <
+    (await page.locator(".stock-list").boundingBox()).y);
   await addProduct.getByLabel("商品名").fill("測試清單新商品");
   await addProduct.getByLabel("顏色").fill("黑");
   await addProduct.getByLabel("尺寸").fill("M");
