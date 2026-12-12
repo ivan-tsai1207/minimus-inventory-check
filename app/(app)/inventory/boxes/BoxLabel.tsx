@@ -4,7 +4,7 @@ import Image from "next/image";
 import { useEffect, useState } from "react";
 import { boxPath, type WarehouseBox } from "@/lib/warehouse/boxes";
 
-export default function BoxLabel({ box, onClose }: { box: WarehouseBox; onClose: () => void }) {
+export default function BoxLabel({ box, onClose }: { box: Pick<WarehouseBox, "id" | "label">; onClose: () => void }) {
   const [image, setImage] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -40,7 +40,6 @@ export default function BoxLabel({ box, onClose }: { box: WarehouseBox; onClose:
         )}
         <figcaption>
           <strong>{box.label}</strong>
-          <span>{box.location}</span>
         </figcaption>
       </figure>
     </section>

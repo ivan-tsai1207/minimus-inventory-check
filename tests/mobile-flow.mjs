@@ -706,6 +706,7 @@ try {
   const qrSource = await qr.getAttribute("src");
   const printedBox = printed.locator("figcaption strong");
   assert.equal(await printedBox.innerText(), "BOX-001");
+  assert.equal(await printed.locator("figure").innerText(), "BOX-001");
   const qrBounds = await qr.boundingBox();
   assert.ok(qrBounds.y + qrBounds.height <= (await printedBox.boundingBox()).y, "box name is below the QR");
   const requireBox = createRequire(import.meta.url);
