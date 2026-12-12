@@ -288,7 +288,7 @@ export default function ImportList({
                   <div className="packing-column" key={position}>
                     <label>
                       數量欄 {position + 1}
-                      <select value={selected.index} onChange={(event) => {
+                      <select aria-label={"數量欄 " + (position + 1)} value={selected.index} onChange={(event) => {
                         const index = Number(event.target.value);
                         setPackingSelections((previous) => previous.map((column, i) =>
                           i === position

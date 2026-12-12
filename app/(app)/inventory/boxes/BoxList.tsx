@@ -96,7 +96,7 @@ export default function BoxList({ actor, initial, writable }: {
               {quantityColumns.length > 1 && (
                 <label className="packing-filter">
                   按數量欄篩選
-                  <select value={effectiveFilter} onChange={(e) => setQuantityFilter(Number(e.target.value))}>
+                  <select aria-label="按數量欄篩選" value={effectiveFilter} onChange={(e) => setQuantityFilter(Number(e.target.value))}>
                     <option value={-1}>全部品項</option>
                     {quantityColumns.map((column, index) => <option value={index} key={index}>{column.name}</option>)}
                   </select>
