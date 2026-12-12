@@ -386,6 +386,13 @@ try {
   await editRow.getByRole("button", { name: "確認為零" }).click();
   await editRow.getByRole("button", { name: "儲存 0 件" }).click();
   await shirt.getByText("已盤點", { exact: true }).waitFor();
+  await page.getByRole("link", { name: "盤點紀錄", exact: true }).click();
+  const pendingHistory = page.getByRole("region", { name: "本輪盤點", exact: true });
+  await pendingHistory.getByText("進行中", { exact: true }).waitFor();
+  await pendingHistory.getByRole("link", { name: "查看本輪明細", exact: true }).click();
+  await page.getByRole("heading", { name: "台灣倉庫盤點", exact: true }).waitFor();
+  assert.equal(await page.getByText(/結束時間/).count(), 0);
+  await page.getByRole("link", { name: "庫存盤點", exact: true }).click();
   await page.getByRole("button", { name: "完成盤點", exact: true }).click();
   await page.getByRole("button", { name: "確認完成", exact: true }).click();
   await page.getByText("盤點已完成，可在盤點紀錄查看。").waitFor();
@@ -699,6 +706,9 @@ try {
   assert.ok(await page.getByText("2 個品項 · 2 件", { exact: true }).isVisible());
   await finishBox();
   await page.getByText("2 個品項 · 2 件", { exact: true }).waitFor();
+  await page.getByRole("link", { name: "盤點紀錄", exact: true }).click();
+  const boxHistory = page.getByRole("region", { name: "箱子紀錄", exact: true });
+  await boxHistory.getByRole("link", { name: /BOX-001.*本輪已完成.*2 個品項 · 2 件/ }).click();
   await searchBox.fill(photoSku);
   assert.equal(await boxItems.count(), 1);
   assert.ok((await boxItems.first().innerText()).includes("測試外套"));

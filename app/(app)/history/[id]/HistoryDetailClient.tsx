@@ -13,10 +13,10 @@ export default function HistoryDetailClient({
       <Link href="/history">返回盤點紀錄</Link>
       <header className="page-head">
         <div>
-          <p className="kicker">台灣倉庫 · {countLabel[s.status]}</p>
+          <p className="kicker">台灣倉庫 · {s.status === "active" ? "進行中" : countLabel[s.status]}</p>
           <h1>{s.title}</h1>
           <p>
-            基準時間 {taipei(s.as_of)} · 結束時間 {taipei(s.completed_at)}
+            基準時間 {taipei(s.as_of)}{s.completed_at && <> · 結束時間 {taipei(s.completed_at)}</>}
           </p>
         </div>
       </header>

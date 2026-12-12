@@ -242,7 +242,8 @@ export async function localApp({
       if (path === "/rest/v1/inventory_sessions")
         return answer(
           await result(
-            "select s.*,jsonb_build_array(jsonb_build_object('count',(select count(*) from inventory_rows r where r.session_id=s.id))) inventory_rows from inventory_sessions s where status<>'active' order by created_at desc",
+            "select s.*,jsonb_build_array(jsonb_build_object('count',(select count(*) from inventory_rows r where r.session_id=s.id))) inventory_rows from inventory_sessions s where (status='active')=$1 order by created_at desc,id limit $2 offset $3",
+            [url.searchParams.get("status") === "eq.active", Number(url.searchParams.get("limit") || 41), Number(url.searchParams.get("offset") || 0)],
           ),
         );
       return answer(
