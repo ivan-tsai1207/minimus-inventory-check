@@ -81,9 +81,9 @@ export function taipei(date: string | null) {
 }
 export const taipeiInput = () =>
   new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 16);
-export function matches(r: CountRow, query: string) {
+export function matches(r: ProductIdentity & Partial<Pick<CountRow, "codes">>, query: string) {
   const q = query.trim().toLowerCase();
-  return [r.product_id, r.product_name, r.color, r.size, ...r.codes].some((v) =>
+  return [r.product_id, r.product_name, r.color, r.size, ...(r.codes ?? [])].some((v) =>
     v.toLowerCase().includes(q),
   );
 }

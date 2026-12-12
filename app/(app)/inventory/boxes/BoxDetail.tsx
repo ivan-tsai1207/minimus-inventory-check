@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { boxesPath, boxTotal, eventBoxesPath, type BoxSnapshot } from "@/lib/warehouse/boxes";
-import { taipei, type Count, type ProductIdentity } from "@/lib/warehouse/model";
+import { matches, taipei, type Count, type ProductIdentity } from "@/lib/warehouse/model";
 import { useWorkspace } from "@/lib/warehouse/useWorkspace";
 import Camera from "../../components/Camera";
 import { ProductTitle } from "../../components/CountRows";
@@ -37,6 +37,7 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
   const [settings, setSettings] = useState(false);
   const [moving, setMoving] = useState<string | null>(null);
   const [photo, setPhoto] = useState<ProductIdentity | null>(null);
+  const [query, setQuery] = useState("");
   const [picking, setPicking] = useState(false);
   const [pickupNotice, setPickupNotice] = useState("");
   const boxLabel = useMemo(() => box ? [box] : [], [box]);
@@ -55,6 +56,18 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
   const targets = data.targets ?? [];
   const active = counting && draft && readyToCount ? draft : null;
   const recent = active?.items.find((item) => item.id === last);
+  const items = (active ?? confirmed)?.items;
+  const visibleItems = items?.filter((item) => matches(item, query)) ?? [];
+  const searchField = !!items?.length && (
+    <>
+      <label>
+        搜尋箱內商品
+        <input type="search" placeholder="品名、商品 ID、顏色或尺寸" value={query}
+          disabled={!!moving} onChange={(event) => setQuery(event.target.value)} />
+      </label>
+      {!visibleItems.length && <p className="muted" role="status">箱內沒有符合的商品。</p>}
+    </>
+  );
 
   async function start() {
     setNotice("");
@@ -166,8 +179,9 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
               <strong>{active.items.length} 個品項 · {boxTotal(active)} 件</strong>
             </div>
             {!active.items.length && <p className="muted">逐件掃描吊牌，商品會出現在這裡。</p>}
+            {searchField}
             <ul className="box-items">
-              {active.items.map((item) => (
+              {visibleItems.map((item) => (
                 <li key={item.id}>
                   <ProductTitle row={item} onPhotoOpen={setPhoto} />
                   <div className="box-item-qty">
@@ -215,8 +229,9 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
             <>
               <p className="muted">最後更新 {taipei(confirmed.confirmed_at)}</p>
               {!confirmed.items.length && <p>這箱目前是空箱。</p>}
+              {searchField}
               <ul className="box-items">
-                {confirmed.items.map((item) => (
+                {visibleItems.map((item) => (
                   <li key={item.id}>
                     <ProductTitle row={item} onPhotoOpen={setPhoto} />
                     <div className="box-item-controls">
