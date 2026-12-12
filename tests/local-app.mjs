@@ -130,6 +130,10 @@ export async function localApp({
         );
       if (path === "/rest/v1/rpc/warehouse_box_snapshot")
         return answer((await result("select warehouse_box_snapshot($1) v", [body.p_box || null]))[0].v);
+      if (path === "/rest/v1/rpc/box_item_count_history")
+        return answer(await result("select * from box_item_count_history($1,$2,$3,$4,$5)", [
+          body.p_box, body.p_event, body.p_draft, body.p_sku, body.p_before,
+        ]));
       if (path === "/rest/v1/rpc/warehouse_box_write")
         return answer((await result("select warehouse_box_write($1,$2,$3::jsonb) v", [
           body.p_request, body.p_action, JSON.stringify(body.p_data),

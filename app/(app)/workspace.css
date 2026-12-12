@@ -1050,7 +1050,7 @@
 .work .box-check:has(input:checked) {
   background: var(--surface-3);
 }
-.work .box-items li {
+.work .box-items > li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: .75rem;
@@ -1061,7 +1061,7 @@
 .work .box-items .product-heading {
   overflow-wrap: anywhere;
 }
-.work .box-items li > strong,
+.work .box-items > li > strong,
 .work .box-item-qty {
   text-align: right;
   white-space: nowrap;
@@ -1069,6 +1069,28 @@
 .work .box-item-qty button {
   display: block;
   margin-top: .3rem;
+}
+.work .box-item-history {
+  grid-column: 1 / -1;
+}
+.work .box-item-history summary {
+  width: fit-content;
+}
+.work .box-item-history ol {
+  padding: 0;
+  margin: .4rem 0;
+  list-style: none;
+}
+.work .box-item-history ol li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .25rem .75rem;
+  padding: .45rem 0;
+  border-top: 1px solid var(--border);
+}
+.work .box-item-history time {
+  font-variant-numeric: tabular-nums;
 }
 .work .packing-tally {
   display: grid;

@@ -97,6 +97,22 @@ export async function GET(req: Request, ctx: Context) {
   const boxId = domain === "boxes" || domain === "packing" ? requestedBox(params) : undefined;
   if (eventId === null) return reply({ error: "活動編號無效。" }, 400);
   if (boxId === null) return reply({ error: "箱號連結無效。" }, 400);
+  const boxHistory = params.get("boxHistory");
+  if (boxHistory !== null && (domain === "boxes" || domain === "packing")) {
+    const draft = params.get("draft");
+    const before = params.get("before");
+    if (!boxId || !boxHistory.trim() || boxHistory.length > 200 ||
+        (draft !== null && !boxIdPattern.test(draft)) ||
+        (before !== null && !/^[1-9]\d{0,17}$/.test(before))) {
+      return reply({ error: messages.INVALID_INPUT }, 400);
+    }
+    const { data, error } = await auth.supabase.rpc("box_item_count_history", {
+      p_box: boxId, p_event: eventId ?? null, p_draft: draft, p_sku: boxHistory, p_before: before,
+    });
+    if (error) return reply({ error: "暫時無法讀取箱內盤點紀錄。" }, 503);
+    const entries = data.slice(0, 25);
+    return reply({ entries, next: data.length > 25 ? entries[24].id : null });
+  }
   const barcode = params.get("barcode");
   if (barcode !== null && (domain === "boxes" || domain === "packing")) {
     if (!barcode.trim() || barcode.length > 200) return reply({ error: messages.INVALID_CODE }, 400);

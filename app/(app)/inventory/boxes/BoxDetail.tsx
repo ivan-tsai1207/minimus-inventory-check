@@ -14,6 +14,7 @@ import SaveState from "../../components/SaveState";
 import ProductSearch, { resolveWorkspaceBarcode } from "../../components/ProductSearch";
 import AddWarehouseProduct from "../AddWarehouseProduct";
 import BoxLabel from "./BoxLabel";
+import BoxItemHistory from "./BoxItemHistory";
 import { BoxSettings, MoveBoxItem } from "./BoxManagement";
 import ActivityPickup, { type PickupSelection } from "./ActivityPickup";
 
@@ -275,6 +276,13 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
                       aria-label={"減 1 件 · " + item.product_name + " · " + item.product_id}
                       onClick={() => void modify("subtract", { row: item.id, version: active.revision })}>減 1</button>
                   </div>
+                  <BoxItemHistory key={active.id} box={id} eventId={eventId} sku={item.product_id}
+                    draft={active.id} revision={active.revision} onOpen={() => {
+                      if (camera) setClearBeforeCount(true);
+                      setCamera(false);
+                      setUnknown("");
+                      setPicking(false);
+                    }} />
                 </li>
               ))}
             </ul>
@@ -304,6 +312,7 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
                         </button>
                       )}
                     </div>
+                    <BoxItemHistory box={id} eventId={eventId} sku={item.product_id} revision={confirmed.revision} />
                     {moving === item.id && canManage && !draft && (
                       <MoveBoxItem item={item} box={box} targets={targets} locked={ws.locked}
                         send={manage} onClose={() => setMoving(null)} />

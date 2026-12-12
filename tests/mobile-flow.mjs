@@ -692,7 +692,7 @@ try {
   await page.getByText(cameraReady, { exact: true }).waitFor();
   await scanBoxTag("4006381333931", "測試襯衫", 1);
   const searchBox = page.getByRole("searchbox", { name: "搜尋箱內商品" });
-  const boxItems = page.locator(".box-items li");
+  const boxItems = page.locator(".box-items > li");
   await searchBox.fill("WH");
   assert.equal(await boxItems.count(), 1);
   assert.ok((await boxItems.first().innerText()).includes("測試襯衫"));
@@ -790,10 +790,25 @@ try {
   await page.evaluate(() => { window.testTag = ""; });
   await page.getByText(cameraReady, { exact: true }).waitFor();
   await scanBoxTag("5901234123457", "測試外套", 3);
+  const history = boxItems.filter({ hasText: "測試外套" }).locator("details.box-item-history");
+  await page.setViewportSize({ width: 320, height: 844 });
+  await history.getByText("盤點時間紀錄", { exact: true }).press("Enter");
+  await history.locator("time").nth(4).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  assert.equal(await page.getByRole("button", { name: "收起鏡頭" }).count(), 0);
+  const firstTwoTimes = await history.locator("time").evaluateAll((entries) => entries.slice(0, 2).map((entry) => entry.dateTime));
+  assert.ok(Date.parse(firstTwoTimes[0]) > Date.parse(firstTwoTimes[1]));
+  assert.match(await history.locator("time").first().textContent(), /\d{2}:\d{2}:\d{2}\.\d{3}$/);
   await page.getByRole("button", { name: /減 1 件 · 測試外套/ }).click();
   await page.getByText("1 個品項 · 2 件", { exact: true }).waitFor();
+  await history.locator("time").nth(5).waitFor();
+  assert.deepEqual(await history.locator("li strong").allTextContents(),
+    ["減 1 件", "掃碼 +1", "掃碼 +1", "減 1 件", "掃碼 +1", "掃碼 +1"]);
   await finishBox();
   await page.getByText("1 個品項 · 2 件", { exact: true }).waitFor();
+  await history.getByText("盤點時間紀錄", { exact: true }).click();
+  await history.locator("time").nth(5).waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
   const tally = (await (await ctx.request.get(app.base + "/api/workspace/inventory")).json()).data;
   assert.deepEqual(tally.rows.map(({qty, box_qty}) => [qty, box_qty]), [[3, 3], [1, 1]]);
   console.log("PASS warehouse resume: existing count, held barcode, reopen, and another piece of the same SKU.");
@@ -948,8 +963,13 @@ try {
   await page.getByText(cameraReady, { exact: true }).waitFor();
   await scanBoxTag("5901234123457", "測試外套", 1);
   await scanBoxTag("4006381333931", "測試襯衫", 1);
+  await history.getByText("盤點時間紀錄", { exact: true }).click();
+  await history.locator("time").waitFor();
+  const eventScanTime = await history.locator("time").getAttribute("datetime");
   await finishBox();
   await page.getByText("2 個品項 · 2 件", { exact: true }).waitFor();
+  await history.getByText("盤點時間紀錄", { exact: true }).click();
+  assert.equal(await history.locator("time").getAttribute("datetime"), eventScanTime);
   const eventPhoto = page.getByRole("button", { name: /查看商品照片 · 測試外套/ });
   await checkThumbnail(eventPhoto);
   await page.getByRole("link", { name: "返回箱子清單", exact: true }).click();
