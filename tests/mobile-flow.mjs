@@ -753,6 +753,68 @@ try {
   await checkThumbnail(qrPage.getByRole("button", { name: /查看商品照片 · 測試外套/ }));
   await other.close();
   console.log("PASS boxes: mixed and single SKU, totals, print layout, real QR decode and login return.");
+  async function createBoxFixture(label, finish = true) {
+    async function write(action, data) {
+      return (await app.db.query("select warehouse_box_write($1,$2,$3) v",
+        [crypto.randomUUID(), action, JSON.stringify(data)])).rows[0].v;
+    }
+    const { box } = await write("create", { label, location: "ZENLET" });
+    if (finish) {
+      const { count } = await write("begin", { box, session: tally.id });
+      await write("finish", { box, count, session: tally.id, version: 0, empty: true });
+    }
+    return box;
+  }
+  const names = Array.from({ length: 20 }, (_, index) => "BOX-" + String(index + 1).padStart(3, "0"));
+  const extra = new Map();
+  for (const name of names.slice(2)) extra.set(name, await createBoxFixture(name));
+  await createBoxFixture("BOX-NEW", false);
+  await page.goto(app.base + "/inventory/boxes");
+  await page.getByRole("button", { name: "批次列印 QR 標籤", exact: true }).click();
+  assert.equal(await page.getByRole("checkbox", { name: "BOX-NEW · ZENLET", exact: true }).isDisabled(), true);
+  assert.equal(await page.getByRole("button", { name: "預覽列印", exact: true }).isDisabled(), true);
+  for (const name of names.slice(0, 10)) {
+    await page.getByRole("checkbox", { name: name + " · ZENLET", exact: true }).check();
+  }
+  async function verifyBatch(expected) {
+    await page.getByText("已選 " + expected + " 箱", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "預覽列印", exact: true }).click();
+    await printed.getByText(expected + " 張標籤 · A4 " + Math.ceil(expected / 12) + " 頁").waitFor();
+    await printed.getByRole("img", { name: "開啟箱內清單的 QR Code" }).last().waitFor();
+    assert.deepEqual(await printed.locator("figcaption").allTextContents(), names.slice(0, expected));
+    await page.emulateMedia({ media: "print" });
+    try {
+      const sheets = printed.locator(".box-sheet-batch");
+      assert.equal(await sheets.count(), Math.ceil(expected / 12));
+      assert.equal(await sheets.first().locator("figure").count(), Math.min(expected, 12));
+      if (expected > 12) assert.equal(await sheets.last().locator("figure").count(), expected - 12);
+      assert.equal(await printed.getByRole("button", { name: "列印", exact: true }).isVisible(), false);
+      assert.equal(await sheets.first().evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length), 3);
+      for (const index of [0, expected - 1]) {
+        const figure = printed.locator("figure").nth(index);
+        const img = figure.locator("img");
+        const raw = await img.getAttribute("src");
+        const png = PNG.sync.read(Buffer.from(raw.split(",")[1], "base64"));
+        const gray = Uint8ClampedArray.from({ length: png.width * png.height }, (_, i) => png.data[4 * i]);
+        const binary = new BinaryBitmap(new HybridBinarizer(new RGBLuminanceSource(gray, png.width, png.height)));
+        const target = new QRCodeReader().decode(binary, new Map([[DecodeHintType.PURE_BARCODE, true]])).getText();
+        assert.equal(new URL(target).pathname, index ? "/inventory/boxes/" + extra.get(names[index]) : new URL(mixedUrl).pathname);
+      }
+      if (process.env.TEST_BOX_PRINT_DIR && process.env.TEST_ENGINE !== "webkit") {
+        await mkdir(process.env.TEST_BOX_PRINT_DIR, { recursive: true });
+        await page.pdf({ path: join(process.env.TEST_BOX_PRINT_DIR, expected + "-boxes.pdf"), preferCSSPageSize: true });
+      }
+    } finally {
+      await page.emulateMedia({ media: null });
+    }
+    await printed.getByRole("button", { name: "關閉預覽" }).click();
+  }
+  await verifyBatch(10);
+  await page.getByRole("button", { name: "全選已確認的箱子", exact: true }).click();
+  await verifyBatch(20);
+  await page.getByRole("button", { name: "取消全選", exact: true }).click();
+  await page.getByText("已選 0 箱", { exact: true }).waitFor();
+  console.log("PASS batch labels: selective and all, 10/20 A4 pagination, label names and QR targets.");
   assert.deepEqual(jsErrors, []);
   console.log(
     "PASS popup flow: separate ledger, Japanese return, export, archive; 375/390/768 px layouts.",

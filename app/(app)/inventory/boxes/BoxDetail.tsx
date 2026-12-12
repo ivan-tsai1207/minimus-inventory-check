@@ -28,6 +28,7 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
   const [confirmation, setConfirmation] = useState<"finish" | "discard" | null>(null);
   const [label, setLabel] = useState(false);
   const [photo, setPhoto] = useState<ProductIdentity | null>(null);
+  const boxLabel = useMemo(() => box ? [box] : [], [box]);
 
   const catalog = useMemo(() => {
     const result = new Map<string, string>();
@@ -81,7 +82,7 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
 
   if (!box) return <main className="work"><h1>找不到這個箱子</h1><Link href={boxesPath}>返回箱子清單</Link></main>;
   return (
-    <main className="work box-detail">
+    <main className="work box-print-view">
       <Link className="work-link" href={boxesPath}>返回箱子清單</Link>
       <header className="page-head">
         <div><p className="kicker">{box.location}</p><h1>{box.label}</h1></div>
@@ -183,7 +184,7 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
           </div>
         </section>
       )}
-      {label && <BoxLabel box={box} onClose={() => setLabel(false)} />}
+      {label && <BoxLabel boxes={boxLabel} onClose={() => setLabel(false)} />}
       {photo && <ProductPhotoDialog key={photo.product_id} row={photo} onClose={() => setPhoto(null)} />}
     </main>
   );

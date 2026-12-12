@@ -7,6 +7,7 @@ import { boxPath, type BoxSnapshot } from "@/lib/warehouse/boxes";
 import { stockLocations, taipei } from "@/lib/warehouse/model";
 import { useWorkspace } from "@/lib/warehouse/useWorkspace";
 import SaveState from "../../components/SaveState";
+import BoxLabel, { type LabelBox } from "./BoxLabel";
 
 const status = { draft: "盤點中", confirmed: "本輪已完成", pending: "本輪未盤" };
 
@@ -19,7 +20,13 @@ export default function BoxList({ actor, initial, writable }: {
   const router = useRouter();
   const [adding, setAdding] = useState(false);
   const [created, setCreated] = useState<{ label: string; location: string } | null>(null);
+  const [selecting, setSelecting] = useState(false);
+  const [checked, setChecked] = useState(new Set<string>());
+  const [printing, setPrinting] = useState<LabelBox[] | null>(null);
   const boxes = ws.data.boxes ?? [];
+  const printable = boxes.filter((box) => box.confirmed_at);
+  const selected = printable.filter((box) => checked.has(box.id));
+  const allSelected = printable.length > 0 && selected.length === printable.length;
 
   useEffect(() => {
     if (!created) return;
@@ -28,12 +35,20 @@ export default function BoxList({ actor, initial, writable }: {
     if (box) router.push(boxPath(box.id));
   }, [created, router, ws.data.boxes]);
 
+  if (printing) {
+    return (
+      <main className="work box-print-view">
+        <BoxLabel boxes={printing} batch onClose={() => setPrinting(null)} />
+      </main>
+    );
+  }
+
   return (
     <main className="work">
       <Link className="work-link" href="/inventory">返回庫存盤點</Link>
       <header className="page-head">
         <h1>按箱盤點</h1>
-        {writable && !adding && (
+        {writable && !adding && !selecting && (
           <button className="primary" onClick={() => setAdding(true)}>新增箱子</button>
         )}
       </header>
@@ -68,7 +83,26 @@ export default function BoxList({ actor, initial, writable }: {
         </section>
       )}
       <section className="panel">
-        <h2>選擇箱子</h2>
+        <div className="bar">
+          <h2>選擇箱子</h2>
+          {!selecting && !adding && printable.length > 0 && (
+            <button onClick={() => setSelecting(true)}>批次列印 QR 標籤</button>
+          )}
+        </div>
+        {selecting && (
+          <div className="box-select-bar bar">
+            <strong role="status">已選 {selected.length} 箱</strong>
+            <div className="actions">
+              <button onClick={() => setChecked(new Set(allSelected ? [] : printable.map((box) => box.id)))}>
+                {allSelected ? "取消全選" : "全選已確認的箱子"}
+              </button>
+              <button className="primary" disabled={!selected.length} onClick={() => setPrinting(selected)}>
+                預覽列印
+              </button>
+              <button onClick={() => { setChecked(new Set()); setSelecting(false); }}>取消</button>
+            </div>
+          </div>
+        )}
         {!boxes.length && <p className="muted">目前還沒有箱子。</p>}
         {stockLocations.map((location) => {
           const stored = boxes.filter((box) => box.location === location);
@@ -79,11 +113,29 @@ export default function BoxList({ actor, initial, writable }: {
               <ul className="box-list">
                 {stored.map((box) => (
                   <li key={box.id}>
-                    <Link href={boxPath(box.id)}>
-                      <strong>{box.label}</strong>
-                      <span>{ws.data.session ? status[box.progress] : box.confirmed_at ? "已確認" : "待盤點"}</span>
-                      <small>{box.confirmed_at ? "上次核對 " + taipei(box.confirmed_at) : "尚無箱內清單"}</small>
-                    </Link>
+                    {selecting ? (
+                      <label className="box-check">
+                        <input type="checkbox" aria-label={box.label + " · " + box.location}
+                          disabled={!box.confirmed_at} checked={!!box.confirmed_at && checked.has(box.id)}
+                          onChange={(event) => {
+                            const isChecked = event.currentTarget.checked;
+                            setChecked((previous) => {
+                              const next = new Set(previous);
+                              if (isChecked) next.add(box.id);
+                              else next.delete(box.id);
+                              return next;
+                            });
+                          }} />
+                        <strong>{box.label}</strong>
+                        {!box.confirmed_at && <small>尚無箱內清單</small>}
+                      </label>
+                    ) : (
+                      <Link href={boxPath(box.id)}>
+                        <strong>{box.label}</strong>
+                        <span>{ws.data.session ? status[box.progress] : box.confirmed_at ? "已確認" : "待盤點"}</span>
+                        <small>{box.confirmed_at ? "上次核對 " + taipei(box.confirmed_at) : "尚無箱內清單"}</small>
+                      </Link>
+                    )}
                   </li>
                 ))}
               </ul>

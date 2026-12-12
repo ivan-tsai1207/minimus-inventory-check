@@ -864,6 +864,34 @@
 .work .box-list small {
   grid-column: 1 / -1;
 }
+.work .box-select-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: .65rem 0;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.work .box-list .box-check {
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  gap: .65rem;
+  min-height: 48px;
+  padding: .5rem;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+.work .box-check input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--forest);
+}
+.work .box-check small {
+  grid-column: auto;
+}
+.work .box-check:has(input:checked) {
+  background: var(--surface-3);
+}
 .work .box-items li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -909,17 +937,36 @@
 .box-label figcaption strong {
   font-size: 1.65rem;
 }
+.box-sheet-batch {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .5rem;
+  max-width: 700px;
+  margin: 1rem auto 0;
+}
+.box-sheet-batch .box-label {
+  width: 100%;
+  margin: 0;
+  padding: .35rem .35rem .65rem;
+}
+.box-sheet-batch .box-label figcaption strong {
+  font-size: clamp(.75rem, 3vw, 1.25rem);
+}
+.box-sheet-batch + .box-sheet-batch {
+  margin-top: 1.5rem;
+}
 @media print {
   body:has(.box-print-label) .workspace {
     display: block;
     background: #fff;
+    min-height: 0;
   }
-  body:has(.box-print-label) .workspace > :not(.box-detail),
-  .box-detail:has(.box-print-label) > :not(.box-print-label),
-  .box-print-label > :not(.box-label) {
+  body:has(.box-print-label) .workspace > :not(.box-print-view),
+  .box-print-view:has(.box-print-label) > :not(.box-print-label),
+  .box-print-label > :not(.box-sheet) {
     display: none !important;
   }
-  .work.box-detail,
+  .work.box-print-view,
   .work .box-print-label {
     display: block;
     margin: 0;
@@ -935,5 +982,27 @@
   }
   .box-label img {
     width: 38mm;
+  }
+  .box-sheet-batch,
+  .box-sheet-batch + .box-sheet-batch {
+    grid-template-columns: repeat(3, 60mm);
+    gap: 4mm;
+    max-width: none;
+    margin: 0;
+    break-inside: avoid;
+  }
+  .box-sheet-batch + .box-sheet-batch {
+    break-before: page;
+  }
+  .box-sheet-batch .box-label {
+    min-height: 59mm;
+    padding: 2mm 3mm 3mm;
+    border-radius: 0;
+  }
+  .box-sheet-batch .box-label img {
+    width: 34mm;
+  }
+  .box-sheet-batch .box-label figcaption strong {
+    font-size: 14pt;
   }
 }
