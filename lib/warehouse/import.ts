@@ -45,7 +45,7 @@ export function defaultPackingSelections(header: Cell[], expected: number): Pack
     return includeInPacking || isReturnColumn(text) ? [{ index, includeInPacking, taiwan }] : [];
   });
   if (expected >= 0 && !selections.some((column) => column.includeInPacking))
-    selections.unshift({ index: expected, includeInPacking: true });
+    selections.unshift({ index: expected, includeInPacking: true, taiwan: false });
   return selections;
 }
 export const fields = (mode: Mode): Field[] => [
