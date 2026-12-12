@@ -68,18 +68,20 @@ export default function Camera({
   paused,
   children,
   onClose,
+  requireClear = false,
 }: {
   onCode: (code: string) => void;
   paused: boolean;
   children?: React.ReactNode;
   onClose: () => void;
+  requireClear?: boolean;
 }) {
   const section = useRef<HTMLElement>(null),
     video = useRef<HTMLVideoElement>(null),
     onRead = useRef(onCode),
     hold = useRef(paused);
   const [tagHeld, setTagHeld] = useState(false);
-  const gate = useRef(presentationGate(setTagHeld));
+  const gate = useRef(presentationGate(setTagHeld, requireClear));
   const [enabled, setEnabled] = useState(true),
     [hint, setHint] = useState("正在開啟後鏡頭…"),
     [manual, setManual] = useState("");

@@ -96,7 +96,8 @@ begin
             values(current_count.id,product.id,product.name,product.color,product.size,array[scanned_code])
             on conflict (count_id,sku) do nothing;
         end if;
-        select * into strict count_row from public.popup_count_items where count_id=current_count.id and sku=matched_sku;
+        select * into count_row from public.popup_count_items where count_id=current_count.id and sku=matched_sku;
+        if not found then raise exception 'COUNT_UNKNOWN'; end if;
       end if;
       if p_data ? 'sku' and p_data->>'sku' is distinct from count_row.sku then raise exception 'STALE'; end if;
       update public.popup_count_items set actual=coalesce(actual,0)+1, version=version+1,

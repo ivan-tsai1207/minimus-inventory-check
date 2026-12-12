@@ -131,3 +131,14 @@ test("Google 匯出的 General 格式 14 位商品 ID 及合計公式", async ()
   real.Sheets["商品"].A2 = { t: "n", v: 11, z: "0.00E+00", w: "1.10E+01" };
   assert.equal((await workbookGrid(real, "商品"))[1][0].unsafe, true);
 });
+
+test("活動掃碼先移開吊牌，短暫反光或讀到旁邊條碼都不多算", () => {
+  const gate = presentationGate(undefined, true);
+  assert.equal(gate("A", 0), true);
+  assert.equal(gate("B", 300), false);
+  assert.equal(gate("A", 600), false);
+  for (const now of [700, 950, 1200]) assert.equal(gate(null, now), false);
+  assert.equal(gate("A", 1230), false);
+  for (const now of [1400, 1800, 2200]) assert.equal(gate(null, now), false);
+  assert.equal(gate("B", 2300), true);
+});

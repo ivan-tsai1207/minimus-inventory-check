@@ -48,13 +48,14 @@ export default function EventStockCount({
     }
   }
 
-  function scan(code: string) {
+  async function scan(code: string) {
     if (!count || !active || paused || outside) return;
     const row = rows.find((r) => r.sku === code)
       ?? rows.find((r) => r.codes.includes(code));
     if (row) {
-      setRecentSku(row.sku);
-      void send("count_scan", { count: count.id, sku: row.sku, code });
+      if (await send("count_scan", { count: count.id, sku: row.sku, code })) {
+        setRecentSku(row.sku);
+      }
     } else {
       setOutside(code);
     }
@@ -108,7 +109,7 @@ export default function EventStockCount({
         </div>
       )}
       {showCamera && (
-        <Camera paused={paused || !!outside} onCode={scan} onClose={() => { setCamera(false); setOutside(""); }}>
+        <Camera requireClear paused={paused || !!outside} onCode={scan} onClose={() => { setCamera(false); setOutside(""); }}>
           <SaveState {...saveStatus} />
           {outside ? (
             <div className="recent">
