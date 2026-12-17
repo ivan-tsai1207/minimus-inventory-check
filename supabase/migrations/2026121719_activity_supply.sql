@@ -3,16 +3,46 @@ begin;
 alter table public.popup_movements
   add column activity_box_id uuid references public.popup_pack_boxes(id),
   add column activity_box_label text,
+  add column activity_box_revision integer,
   add column warehouse_box_id uuid references public.warehouse_boxes(id),
   add column warehouse_box_label text;
+alter table minimus_private.activity_pickups
+  add column supply_movement_id uuid references public.popup_movements(id);
+
+create table minimus_private.activity_box_reductions (
+  box_id uuid not null references public.popup_pack_boxes(id),
+  sku text not null,
+  box_revision integer not null,
+  primary key (box_id,sku)
+);
+
+-- A recount or box-to-box move can consume a receipt in this box. A linked
+-- reversal already identifies its own receipt and cannot consume any other one.
+create function minimus_private.record_activity_box_reduction() returns trigger
+language plpgsql security definer set search_path='' as $$
+begin
+  insert into minimus_private.activity_box_reductions(box_id,sku,box_revision)
+    select new.id,item.key,new.revision
+    from jsonb_each_text(old.contents) as item
+    where item.value::integer>coalesce((new.contents->>item.key)::integer,0)
+      and not exists(select 1 from public.popup_movements m
+        where m.event_id=new.event_id and m.activity_box_id=new.id and m.sku=item.key
+          and m.activity_box_revision=new.revision and m.reverses is not null)
+  on conflict (box_id,sku) do update set box_revision=excluded.box_revision;
+  return null;
+end $$;
+create trigger record_activity_box_reduction after update of contents on public.popup_pack_boxes
+  for each row when (old.contents is distinct from new.contents)
+  execute function minimus_private.record_activity_box_reduction();
 
 -- Earlier imports and manual movements retain their original labels and quantities.
 create function minimus_private.record_activity_supply(p_event integer,p_box public.popup_pack_boxes,
   p_source public.warehouse_boxes,p_sku text,p_name text,p_color text,p_size text,p_code text,
-  p_origin text,p_qty integer,p_who text,p_request uuid) returns void
+  p_origin text,p_qty integer,p_who text,p_request uuid,p_box_revision integer) returns uuid
 language plpgsql set search_path='' as $$
 declare
   aliases text[];
+  recorded uuid;
 begin
   if p_sku is null or length(p_sku) not between 1 and 200
     or p_sku ~* '^[+-]?[0-9]+([.][0-9]+)?e[+-]?[0-9]+$'
@@ -40,11 +70,12 @@ begin
     select p_event,code,p_sku from unnest(aliases) code
     on conflict (event_id,code) do nothing;
   insert into public.popup_movements(event_id,sku,source,from_loc,to_loc,qty,occurred_at,operator,request_id,
-    activity_box_id,activity_box_label,warehouse_box_id,warehouse_box_label)
+    activity_box_id,activity_box_label,activity_box_revision,warehouse_box_id,warehouse_box_label)
   values(p_event,p_sku,p_origin,'origin','warehouse',p_qty,clock_timestamp(),p_who,p_request,
-    p_box.id,p_box.label,p_source.id,p_source.label);
+    p_box.id,p_box.label,p_box_revision,p_source.id,p_source.label) returning id into recorded;
   update public.popup_items set version=version+1 where event_id=p_event and sku=p_sku;
   update public.popup_event set revision=revision+1 where id=p_event;
+  return recorded;
 end $$;
 
 create function minimus_private.record_count_activity_pickup() returns trigger
@@ -53,12 +84,15 @@ declare
   warehouse public.warehouse_boxes;
   packing public.popup_pack_boxes;
   item public.inventory_rows;
+  recorded uuid;
 begin
   select * into strict warehouse from public.warehouse_boxes where id=new.source_box;
   select * into strict packing from public.popup_pack_boxes where id=new.target_box;
   select * into strict item from public.inventory_rows where id=new.source_row;
-  perform minimus_private.record_activity_supply(new.event_id,packing,warehouse,new.sku,item.product_name,
-    item.color,item.size,item.provisional_code,'tw',1,minimus_private.require_writer(),new.request_id);
+  recorded:=minimus_private.record_activity_supply(new.event_id,packing,warehouse,new.sku,item.product_name,
+    item.color,item.size,item.provisional_code,'tw',1,minimus_private.require_writer(),new.request_id,packing.revision);
+  update minimus_private.activity_pickups set supply_movement_id=recorded
+    where actor=new.actor and request_id=new.request_id;
   return null;
 end $$;
 create trigger record_count_activity_pickup after insert on minimus_private.activity_pickups
@@ -111,7 +145,7 @@ declare
   units integer;
   moved integer:=0;
 begin
-  who:=minimus_private.require_writer();
+  who:=minimus_private.require_writer(p_action='undo_supply');
   receipt:=minimus_private.claim(p_request,
     case p_action when 'transfer' then 'box/activity_transfer' when 'undo_supply' then 'event/undo_supply'
       else 'packing/'||p_action end,p_data);
@@ -153,7 +187,7 @@ begin
       if units is null or units<1 then raise exception 'INVALID_QTY'; end if;
       perform minimus_private.change_box_stock(warehouse.id,item.row_id,-units,sid,who,p_request,'pickup_activity');
       perform minimus_private.record_activity_supply(event.id,packing,warehouse,item.sku,item.product_name,
-        item.color,item.size,item.provisional_code,'tw',units,who,p_request);
+        item.color,item.size,item.provisional_code,'tw',units,who,p_request,packing.revision+1);
       packing.contents:=packing.contents||jsonb_build_object(item.sku,coalesce((packing.contents->>item.sku)::integer,0)+units);
       moved:=moved+units;
     end loop;
@@ -173,12 +207,19 @@ begin
     ) x order by x.rank limit 1;
     perform minimus_private.record_activity_supply(event.id,packing,warehouse,item_sku,
       coalesce(product.name,nullif(btrim(p_data->>'name'),'')),coalesce(product.color,btrim(p_data->>'color')),
-      coalesce(product.size,btrim(p_data->>'size')),tag,'jp',units,who,p_request);
+      coalesce(product.size,btrim(p_data->>'size')),tag,'jp',units,who,p_request,packing.revision+1);
     packing.contents:=packing.contents||jsonb_build_object(item_sku,coalesce((packing.contents->>item_sku)::integer,0)+units);
     moved:=units;
   elsif p_action='undo_supply' then
     if nullif(btrim(p_data->>'note'),'') is null then raise exception 'REASON_REQUIRED'; end if;
     if exists(select 1 from public.popup_movements where reverses=movement.id) then raise exception 'ALREADY_REVERSED'; end if;
+    if exists(select 1 from minimus_private.activity_box_reductions c
+        where c.box_id=packing.id and c.sku=movement.sku and c.box_revision>movement.activity_box_revision)
+      or exists(select 1 from public.popup_movements m
+        where m.event_id=event.id and m.sku=movement.sku and m.source=movement.source
+          and m.from_loc=movement.to_loc and m.to_loc<>'origin' and m.occurred_at>=movement.occurred_at
+          and m.reverses is null and not exists(select 1 from public.popup_movements r where r.reverses=m.id))
+      then raise exception 'ACTIVITY_SUPPLY_ALREADY_USED'; end if;
     if coalesce((packing.contents->>movement.sku)::integer,0)<movement.qty
       or minimus_private.event_balance(event.id,movement.sku,movement.source,movement.to_loc)<movement.qty
       then raise exception 'BOX_INSUFFICIENT'; end if;
@@ -192,9 +233,9 @@ begin
       perform minimus_private.change_box_stock(warehouse.id,target,movement.qty,sid,who,p_request,'return_activity');
     end if;
     insert into public.popup_movements(event_id,sku,source,from_loc,to_loc,qty,occurred_at,operator,request_id,reverses,note,
-      activity_box_id,activity_box_label,warehouse_box_id,warehouse_box_label)
+      activity_box_id,activity_box_label,activity_box_revision,warehouse_box_id,warehouse_box_label)
     values(event.id,movement.sku,movement.source,movement.to_loc,movement.from_loc,movement.qty,clock_timestamp(),who,p_request,movement.id,btrim(p_data->>'note'),
-      packing.id,packing.label,warehouse.id,warehouse.label);
+      packing.id,packing.label,packing.revision+1,warehouse.id,warehouse.label);
     units:=(packing.contents->>movement.sku)::integer-movement.qty;
     packing.contents:=case when units=0 then packing.contents-movement.sku else packing.contents||jsonb_build_object(movement.sku,units) end;
     update public.popup_items set version=version+1 where popup_items.event_id=event.id and popup_items.sku=movement.sku;
@@ -233,8 +274,9 @@ language sql stable set search_path='' as $$
           in ('台湾から持参','台灣から持参','台湾持参','台灣持参','台灣帶出','台灣帶來','台灣取用','台灣補取'))
       )
     ),0) else 0 end
-    - (select greatest(count(*),greatest(0,-minimus_private.event_balance(p_event,p_sku,'tw','origin')))
-       from minimus_private.activity_pickups t where t.event_id=p_event and t.sku=p_sku),
+    - greatest(0,-minimus_private.event_balance(p_event,p_sku,'tw','origin'))
+    - (select count(*) from minimus_private.activity_pickups t
+       where t.event_id=p_event and t.sku=p_sku and t.supply_movement_id is null),
     i.expected - coalesce((
       -- One box can have a confirmed list and a replacement in progress. Reserve the larger amount once.
       select sum(greatest(coalesce((b.contents->>p_sku)::integer,0),coalesce((b.draft->>p_sku)::integer,0)))

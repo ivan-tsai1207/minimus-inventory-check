@@ -51,6 +51,7 @@ const messages: Record<string, string> = {
   SALE_STATE: "目前無法執行這項出庫操作。請核對最新進度、已揀件數與退貨件數。",
   SALE_WRONG_BOX: "請核對這個品項的來源箱。",
   ACTIVITY_SUPPLY_LINKED: "這筆紀錄連動箱內件數，請在活動來源明細更正。",
+  ACTIVITY_SUPPLY_ALREADY_USED: "這個品項的箱內件數或位置已變動，請先核對後續移動紀錄。",
   SCAN_NOT_CANCELLABLE: "這筆掃碼目前無法取消。請核對箱內件數與操作紀錄。",
   PICK_LIST_REQUIRED: "請先匯入這場活動的備貨清單。",
   EMPTY_PICK_LIST: "所選數量欄沒有 1 件以上的品項。",

@@ -101,7 +101,7 @@ begin
 
   select id into latest from public.warehouse_box_counts
     where box_id=p_box and session_id=p_session and status='confirmed' order by confirmed_at desc,id desc limit 1;
-  if latest is null and p_delta<0 then return; end if;
+  if latest is null then return; end if;
   select * into active_item from public.inventory_rows r
     where r.session_id=p_session and r.product_id=item_sku for update;
   if not found then return; end if;

@@ -26,6 +26,7 @@ export function MovementForm({
     [location, setLocation] = useState("site");
   const [qty, setQty] = useState("1"),
     [at, setAt] = useState(taipeiInput),
+    [editedTime, setEditedTime] = useState(false),
     [note, setNote] = useState("");
   const src = kind === "take" ? "tw" : kind === "receive" ? "jp" : source;
   const from =
@@ -54,12 +55,14 @@ export function MovementForm({
         kind,
         qty: number,
         location,
-        at: new Date(at + ":00+08:00").toISOString(),
+        at: editedTime ? new Date(at + ":00+08:00").toISOString() : new Date().toISOString(),
         note,
       }))
     ) {
       setQty("1");
       setNote("");
+      setAt(taipeiInput());
+      setEditedTime(false);
     }
   }
   return (
@@ -130,7 +133,7 @@ export function MovementForm({
               type="datetime-local"
               required
               value={at}
-              onChange={(e) => setAt(e.target.value)}
+            onChange={(e) => { setAt(e.target.value); setEditedTime(true); }}
             />
           </label>
         </div>
