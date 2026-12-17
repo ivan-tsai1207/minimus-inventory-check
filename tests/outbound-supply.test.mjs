@@ -110,6 +110,12 @@ test("整箱移入具原子性，同一商品合併裝箱並保留台日來源",
     assert.equal((await box(source)).confirmed.items.length, 0);
     assert.equal((await sales()).stock.length, 0);
     assert.equal((await warehouse()).rows.find((item) => item.product_id === "COAT").qty, 0);
+    await pack(event, "begin", { box: target });
+    const started = (await packing(event, target)).draft;
+    await pack(event, "scan", { box: target, count: started.id, row: "COAT", code: "0123456789012" });
+    const scanned = (await packing(event, target)).draft;
+    assert.equal(scanned.items[0].qty, 1);
+    await pack(event, "discard", { box: target, count: scanned.id, version: scanned.revision });
     const receive = async (fields) => supply(event, "receive_japan", {
       box: target, targetVersion: (await packing(event, target)).box.revision, ...fields,
     });

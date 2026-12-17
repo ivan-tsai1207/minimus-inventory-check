@@ -552,7 +552,7 @@ try {
   await eventCount.getByText(/上次完成.*已盤 2／2 個品項 · 實盤 1 件/).waitFor();
   await page.locator(".event-items li").filter({ hasText: "測試外套" }).getByRole("button", { name: "查看品項" }).click();
   await page.getByLabel("作業", { exact: true }).selectOption("return");
-  await page.getByLabel("貨品來源").selectOption("jp");
+  await page.getByLabel("依來源篩選", { exact: true }).selectOption("jp");
   await page.getByLabel("本次件數").fill("2");
   await page.getByRole("button", { name: "確認實際寄還日本 2 件" }).click();
   await page.getByText(/預計歸還 2\s+實際歸還 2/).waitFor();

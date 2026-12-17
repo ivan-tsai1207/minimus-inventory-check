@@ -11,6 +11,8 @@ create function minimus_private.record_activity_supply(p_event integer,p_box pub
   p_source public.warehouse_boxes,p_sku text,p_name text,p_color text,p_size text,p_code text,
   p_origin text,p_qty integer,p_who text,p_request uuid) returns void
 language plpgsql set search_path='' as $$
+declare
+  aliases text[];
 begin
   if p_sku is null or length(p_sku) not between 1 and 200
     or p_sku ~* '^[+-]?[0-9]+([.][0-9]+)?e[+-]?[0-9]+$'
@@ -24,14 +26,18 @@ begin
   insert into public.popup_pick_items(event_id,sku,name,color,size)
     select event_id,sku,name,color,size from public.popup_items where event_id=p_event and sku=p_sku
     on conflict (event_id,sku) do nothing;
-  if exists(select 1 from public.popup_pick_codes where event_id=p_event and code in (p_sku,p_code) and sku<>p_sku)
-    or exists(select 1 from public.popup_codes where event_id=p_event and code in (p_sku,p_code) and sku<>p_sku)
+  select array_agg(mapped.code) into aliases from (
+    select unnest(array[p_sku,p_code]) as code
+    union select c.code from public.product_codes c where c.product_id=p_sku
+  ) mapped where mapped.code is not null;
+  if exists(select 1 from public.popup_pick_codes where event_id=p_event and code=any(aliases) and sku<>p_sku)
+    or exists(select 1 from public.popup_codes where event_id=p_event and code=any(aliases) and sku<>p_sku)
     then raise exception 'CODE_CONFLICT'; end if;
   insert into public.popup_codes(event_id,code,sku)
-    select p_event,code,p_sku from unnest(array[p_sku,p_code]) code where code is not null
+    select p_event,code,p_sku from unnest(aliases) code
     on conflict (event_id,code) do nothing;
   insert into public.popup_pick_codes(event_id,code,sku)
-    select p_event,code,p_sku from unnest(array[p_sku,p_code]) code where code is not null
+    select p_event,code,p_sku from unnest(aliases) code
     on conflict (event_id,code) do nothing;
   insert into public.popup_movements(event_id,sku,source,from_loc,to_loc,qty,occurred_at,operator,request_id,
     activity_box_id,activity_box_label,warehouse_box_id,warehouse_box_label)

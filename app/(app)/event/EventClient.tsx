@@ -295,8 +295,8 @@ export default function EventClient({
         <div className="field-grid">
           <ProductSearch label="搜尋商品" placeholder="商品 ID、品名或規格" value={query}
             onChange={(value) => { setQuery(value); setLimit(30); }} onOpenChange={setLookupOpen} />
-          <label>貨品來源
-            <select aria-label="貨品來源" value={source} onChange={(e) => {
+          <label>依來源篩選
+            <select aria-label="依來源篩選" value={source} onChange={(e) => {
               setSource(e.currentTarget.value as typeof source);
               setLimit(30);
             }}>
