@@ -19,6 +19,9 @@ const names: Record<string, string> = {
   restore: "恢復未盤點",
   box_finish: "完成箱內盤點",
   pickup_activity: "移入活動箱",
+  return_activity: "活動商品放回",
+  sale_pick: "銷售揀貨",
+  sale_return: "銷售商品放回",
 };
 function value(raw: string | null) {
   if (raw === null) return "—";

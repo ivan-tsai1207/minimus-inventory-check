@@ -1202,6 +1202,55 @@ try {
   const added = (await readPickup("/api/workspace/inventory")).rows.find((row) => row.product_id === "12014010202415");
   assert.deepEqual([added.qty, added.counted], [0, false]);
   console.log("PASS barcode search remains read-only; multiple boxes and adding uncounted products.");
+
+  const saleBox = extra.get("BOX-003");
+  await page.goto(app.base + "/inventory/boxes/" + saleBox);
+  await page.getByRole("link", { name: "銷售出庫", exact: true }).last().click();
+  await page.getByRole("heading", { name: "建立出庫單", exact: true }).waitFor();
+  await page.getByLabel("訂單編號或備註（選填）").fill("手機出庫驗收");
+  await page.locator(".box-items li").filter({ hasText: "BOX-003" }).getByLabel("保留件數").fill("1");
+  for (const width of [375, 768, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "建立並保留 1 件" }).click();
+  await page.getByRole("button", { name: /SO-.*手機出庫驗收/ }).click();
+  await page.evaluate(installCamera);
+  await page.getByRole("button", { name: "掃碼揀貨", exact: true }).click();
+  await page.getByText(cameraReady, { exact: true }).waitFor();
+  await page.evaluate(() => { window.testTag = "5901234123457"; });
+  await page.getByRole("button", { name: "確認交付", exact: true }).click();
+  await page.getByRole("button", { name: "確認交付 1 件", exact: true }).click();
+  await page.getByText("已完成出庫。", { exact: true }).waitFor();
+  assert.equal((await readPickup("/api/workspace/boxes?boxId=" + saleBox)).confirmed.items.length, 0);
+  await page.getByRole("button", { name: "退貨放回", exact: true }).click();
+  await page.getByRole("button", { name: "確認放回", exact: true }).click();
+  await page.getByText("已放回庫存 1 件。", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "操作紀錄", exact: true }).click();
+  await page.getByRole("list", { name: "出庫操作紀錄" }).getByText("放回庫存 · 1 件").waitFor();
+
+  await page.goto(app.base + "/inventory/boxes/" + saleBox);
+  await page.getByRole("button", { name: "整箱移入活動", exact: true }).click();
+  await page.getByLabel("活動", { exact: true }).selectOption(String(pickupEvent));
+  await page.getByLabel("移入活動箱", { exact: true }).selectOption(pickupBox);
+  await page.getByRole("button", { name: "確認移入活動" }).click();
+  await page.getByText("已移入活動箱，活動明細會顯示台灣取用。", { exact: true }).waitFor();
+  await page.goto(app.base + "/event/" + pickupEvent + "/boxes/" + pickupBox);
+  await page.getByRole("button", { name: "登記日本來貨", exact: true }).click();
+  await page.getByRole("searchbox", { name: "商品 ID 或吊牌條碼" }).fill("5901234123457");
+  await page.getByRole("button", { name: "辨識商品", exact: true }).click();
+  await page.getByLabel("日本來貨件數").fill("2");
+  await page.getByRole("button", { name: "確認登記日本來貨", exact: true }).click();
+  await page.getByText("已登記日本來貨，商品已加入這個活動箱。", { exact: true }).waitFor();
+  assert.equal((await readPickup(pickupTargetPath)).confirmed.items[0].qty, 4);
+  const sourced = (await readPickup("/api/workspace/event?eventId=" + pickupEvent)).items.find((row) => row.sku === photoSku);
+  assert.deepEqual([sourced.taiwan, sourced.japan], [2, 2]);
+  await page.goto(app.base + "/event/" + pickupEvent);
+  await page.getByLabel("貨品來源").selectOption("jp");
+  await page.getByText("日本 2 · 台灣 2 · 待還 待確認", { exact: true }).waitFor();
+  console.log("PASS outbound and mixed event supply: reserve, camera pick, deliver, return, box transfer, and source totals.");
+
   assert.deepEqual(jsErrors, []);
   console.log(
     "PASS popup flow: separate ledger, Japanese return, export, archive; 375/390/768 px layouts.",

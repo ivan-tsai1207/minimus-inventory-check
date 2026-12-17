@@ -356,6 +356,9 @@ export function MoveHistory({
               {m.source === "jp" ? "日本貨" : "台灣貨"} ·{" "}
               {taipei(m.occurred_at)} · {m.operator}
             </small>
+            {m.activity_box_label && <small>
+              {m.warehouse_box_label && ("庫存箱 " + m.warehouse_box_label + " · ")}活動箱 {m.activity_box_label}
+            </small>}
             {m.note && <p>{m.note}</p>}
             {manage &&
               !event.archived_at &&
@@ -370,7 +373,7 @@ export function MoveHistory({
                 onSubmit={async (e) => {
                   e.preventDefault();
                   if (
-                    await send("reverse", {
+                    await send(m.activity_box_id ? "undo_supply" : "reverse", {
                       sku: item.sku,
                       movement: m.id,
                       at: new Date().toISOString(),

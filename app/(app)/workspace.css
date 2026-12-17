@@ -35,7 +35,7 @@
   z-index: 5;
   inset: auto 0 0;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   padding: 4px max(8px, env(safe-area-inset-right))
     max(4px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
   background: var(--surface);
@@ -1266,4 +1266,42 @@
     max-inline-size: 38mm;
     font-size: 13pt;
   }
+}
+
+.work .sale-list button {
+  width: 100%;
+  text-align: start;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.work .sale-list button > span:first-child {
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+.work .sale-list .tag {
+  flex: none;
+}
+
+.work .sale-line-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.work .sale-selected {
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  padding: 0;
+}
+
+.work .sale-selected li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }

@@ -9,6 +9,7 @@ const entries = [
   ["/inventory", "庫存盤點", "scan"],
   ["/history", "盤點紀錄", "history"],
   ["/event", "活動用貨", "event"],
+  ["/sales", "銷售出庫", "sales"],
 ] as const;
 
 function NavLabel({

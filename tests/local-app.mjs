@@ -158,6 +158,20 @@ export async function localApp({
         return answer((await result("select activity_packing_snapshot($1,$2) v", [
           body.p_event, body.p_box || null,
         ]))[0].v);
+      if (path === "/rest/v1/rpc/activity_supply_product")
+        return answer((await result("select activity_supply_product($1,$2) v", [
+          body.p_event, body.p_code,
+        ]))[0].v);
+      if (path === "/rest/v1/rpc/sales_snapshot")
+        return answer((await result("select sales_snapshot($1,$2) v", [
+          body.p_order || null, body.p_query || "",
+        ]))[0].v);
+      if (path === "/rest/v1/rpc/activity_box_supply" || path === "/rest/v1/rpc/sales_write") {
+        const fn = path === "/rest/v1/rpc/sales_write" ? "sales_write" : "activity_box_supply";
+        return answer((await result("select " + fn + "($1,$2,$3::jsonb) v", [
+          body.p_request, body.p_action, JSON.stringify(body.p_data),
+        ]))[0].v);
+      }
       if (path === "/rest/v1/rpc/activity_packing_write")
         return answer((await result("select activity_packing_write($1,$2,$3::jsonb) v", [
           body.p_request, body.p_action, JSON.stringify(body.p_data),

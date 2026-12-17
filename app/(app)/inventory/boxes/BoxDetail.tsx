@@ -17,6 +17,7 @@ import BoxLabel from "./BoxLabel";
 import BoxItemHistory from "./BoxItemHistory";
 import { BoxSettings, MoveBoxItem } from "./BoxManagement";
 import ActivityPickup, { type PickupSelection } from "./ActivityPickup";
+import { ReceiveJapan, TransferActivity } from "./ActivitySupplyForms";
 
 export default function BoxDetail({ id, actor, initial, inventory, writable }: {
   id: string;
@@ -49,6 +50,7 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
   const [updatedInventory, setUpdatedInventory] = useState<Count | null>(null);
   const [picking, setPicking] = useState(false);
   const [pickupNotice, setPickupNotice] = useState("");
+  const [supply, setSupply] = useState<{ kind: "transfer"; item?: string } | { kind: "japan" } | null>(null);
   const boxLabel = useMemo(() => box ? [box] : [], [box]);
 
   const catalog = useMemo(() => {
@@ -179,21 +181,49 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
       </header>
       {notice && <p className="notice" role="status">{notice}</p>}
       <SaveState {...ws} />
-      {!active && !settings && !moving && (
+      {!active && !settings && !moving && !supply && (
         <div className="actions">
           {readyToCount && <button className="primary" disabled={ws.locked || searching} onClick={() => void start()}>
             {draft || canResume ? "繼續盤點" : eventId && confirmed ? "重新盤這箱" : "開始盤這箱"}
           </button>}
           {confirmed && !label && <button disabled={searching} onClick={() => setLabel(true)}>列印 QR 標籤</button>}
           {canManage && <button disabled={ws.locked || searching} onClick={() => { setLabel(false); setSettings(true); }}>箱子設定</button>}
+          {canManage && !draft && eventId && <button disabled={ws.locked || searching}
+            onClick={() => { setLabel(false); setSupply({ kind: "japan" }); }}>登記日本來貨</button>}
+          {canManage && !draft && !eventId && !!confirmed?.items.length && <button disabled={ws.locked || searching}
+            onClick={() => { setLabel(false); setSupply({ kind: "transfer" }); }}>整箱移入活動</button>}
         </div>
+      )}
+      {supply?.kind === "transfer" && !eventId && !draft && confirmed && canManage &&
+        (!supply.item || confirmed.items.some((item) => item.id === supply.item)) && (
+        <TransferActivity source={box} item={confirmed.items.find((item) => item.id === supply.item)}
+          total={boxTotal(confirmed)} locked={ws.locked} onClose={() => setSupply(null)}
+          save={async (fields) => {
+            const saved = await ws.send("transfer", { box: id, ...fields });
+            if (saved) {
+              setSupply(null);
+              setNotice("已移入活動箱，活動明細會顯示台灣取用。");
+            }
+            return saved;
+          }} />
+      )}
+      {supply?.kind === "japan" && eventId && !draft && canManage && (
+        <ReceiveJapan eventId={eventId} target={box} locked={ws.locked} onClose={() => setSupply(null)}
+          save={async (fields) => {
+            const saved = await ws.send("receive_japan", { box: id, ...fields });
+            if (saved) {
+              setSupply(null);
+              setNotice("已登記日本來貨，商品已加入這個活動箱。");
+            }
+            return saved;
+          }} />
       )}
       {label && <BoxLabel boxes={boxLabel} eventId={eventId} onClose={() => setLabel(false)} />}
       {settings && canManage && (
         <BoxSettings box={box} hasItems={!!confirmed?.items.length} hasDraft={!!draft}
           locked={ws.locked} send={manage} onClose={() => setSettings(false)} />
       )}
-      {!active && searchField && <section className="panel">{searchField}</section>}
+      {!active && !supply && searchField && <section className="panel">{searchField}</section>}
       {active ? (
         <>
           {confirmation ? (
@@ -313,17 +343,31 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
                     <ProductTitle row={item} onPhotoOpen={setPhoto} />
                     <div className="box-item-controls">
                       <strong>{item.qty} 件</strong>
-                      {canManage && !draft && !settings && targets.length > 0 && moving !== item.id && (
+                      {canManage && !draft && !settings && !supply && targets.length > 0 && moving !== item.id && (
                         <button disabled={ws.locked || !!moving}
                           aria-label={"移到其他箱 · " + item.product_name + " · " + item.product_id}
                           onClick={() => { setLabel(false); setMoving(item.id); }}>
                           移到其他箱
                         </button>
                       )}
+                      {canManage && !eventId && !draft && !settings && !supply && !moving && (
+                        <>
+                          <button disabled={ws.locked || searching}
+                            aria-label={"移入活動 · " + item.product_name + " · " + item.product_id}
+                            onClick={() => {
+                              setLabel(false);
+                              setSupply({ kind: "transfer", item: item.id });
+                              window.scrollTo(0, 0);
+                            }}>移入活動</button>
+                          <Link className="box-entry" href={"/sales?" + new URLSearchParams({ box: id, sku: item.product_id })}>
+                            銷售出庫
+                          </Link>
+                        </>
+                      )}
                     </div>
                     <BoxItemHistory box={id} eventId={eventId} sku={item.product_id} revision={confirmed.revision}
                       preload={item.id === items?.[0]?.id && !query}
-                      locked={ws.locked || !!moving || settings || searching || !!draft}
+                      locked={ws.locked || !!moving || settings || searching || !!draft || !!supply}
                       onUndo={canManage && !draft ? (operation) => undoScan(item.product_id, operation, confirmed.revision) : undefined} />
                     {moving === item.id && canManage && !draft && (
                       <MoveBoxItem item={item} box={box} targets={targets} locked={ws.locked}
@@ -338,7 +382,7 @@ export default function BoxDetail({ id, actor, initial, inventory, writable }: {
             </>
           ) : <p className="muted">完成第一次盤點後，這裡會顯示箱內商品。</p>}
           {writable && !session && !ws.data.event?.archived_at && (
-            <p className="muted">{eventId ? "匯入活動備貨清單後，就能掃描這箱。" : "開始一輪日常庫存盤點後，就能掃描這箱。"}</p>
+            <p className="muted">{eventId ? "可先登記日本來貨，或匯入活動備貨清單後掃碼裝箱。" : "開始一輪日常庫存盤點後，就能掃描這箱。"}</p>
           )}
           {writable && session && !readyToCount && <p className="notice">盤點清單已更新，請重新整理後開始掃碼。</p>}
         </section>

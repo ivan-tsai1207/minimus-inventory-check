@@ -38,6 +38,7 @@ export default function EventClient({
     manage = role === "admin" || role === "manager",
     write = role !== "viewer" && !event.archived_at;
   const [query, setQuery] = useState(""),
+    [source, setSource] = useState<"all" | "tw" | "jp">("all"),
     [sku, setSku] = useState(""),
     [lookupOpen, setLookupOpen] = useState(false),
     [notice, setNotice] = useState("");
@@ -49,6 +50,7 @@ export default function EventClient({
     editor = useRef<HTMLDivElement>(null),
     item = event.items.find((i) => i.sku === sku);
   const found = event.items.filter((i) =>
+    (source === "all" || (source === "tw" ? i.taiwan : i.japan) > 0) &&
     [i.sku, i.name, i.color, i.size, ...i.codes].some((v) =>
       v.toLowerCase().includes(query.trim().toLowerCase()),
     ),
@@ -113,6 +115,9 @@ export default function EventClient({
         </div>
       </header>
       <SaveState {...ws} />
+      <div className="actions">
+        <Link className="box-entry" href={eventBoxesPath(event.id)}>備貨清單與裝箱</Link>
+      </div>
       {canManageActivity && settingsOpen && (
         <section id="event-settings" className="panel" aria-label="活動設定">
           {management === null && (
@@ -175,9 +180,8 @@ export default function EventClient({
         </details>
       )}
       {write && <AddItem send={ws.send} locked={ws.locked} />}
-      {write || event.stock_count ? (
+      {(write || event.stock_count) && (
         <EventStockCount
-          boxesHref={eventBoxesPath(event.id)}
           pickingItems={event.picking_count_items ?? 0}
           ledgerItems={event.items.length}
           count={event.stock_count}
@@ -188,8 +192,6 @@ export default function EventClient({
           saveStatus={ws}
           lookupOpen={lookupOpen}
         />
-      ) : (
-        <div className="actions"><Link className="box-entry" href={eventBoxesPath(event.id)}>備貨清單與裝箱</Link></div>
       )}
       <section className="panel">
         <h2>用貨總數</h2>
@@ -290,8 +292,20 @@ export default function EventClient({
           <h2>活動品項 · {event.items.length}</h2>
           {found.length > limit && <button onClick={() => setLimit(limit + 30)}>顯示更多</button>}
         </div>
-        <ProductSearch label="搜尋商品" placeholder="商品 ID、品名或規格" value={query}
-          onChange={(value) => { setQuery(value); setLimit(30); }} onOpenChange={setLookupOpen} />
+        <div className="field-grid">
+          <ProductSearch label="搜尋商品" placeholder="商品 ID、品名或規格" value={query}
+            onChange={(value) => { setQuery(value); setLimit(30); }} onOpenChange={setLookupOpen} />
+          <label>貨品來源
+            <select aria-label="貨品來源" value={source} onChange={(e) => {
+              setSource(e.currentTarget.value as typeof source);
+              setLimit(30);
+            }}>
+              <option value="all">全部來源</option>
+              <option value="tw">台灣取用</option>
+              <option value="jp">日本來貨</option>
+            </select>
+          </label>
+        </div>
         <ul className="product-list event-items">
           {found.slice(0, limit).map((i) => (
             <li key={i.sku}>

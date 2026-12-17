@@ -28,6 +28,9 @@ export type Movement = {
   operator: string;
   note: string;
   reverses: string | null;
+  activity_box_id?: string | null;
+  activity_box_label?: string | null;
+  warehouse_box_label?: string | null;
 };
 type PlanEdit = {
   id: string;
@@ -159,6 +162,8 @@ export function activityTables(a: Activity): Table[] {
           "來源",
           "原位置",
           "目的位置",
+          "來源庫存箱",
+          "活動箱",
           "件數",
           "發生時間（台灣）",
           "登記時間（台灣）",
@@ -172,6 +177,8 @@ export function activityTables(a: Activity): Table[] {
           m.source === "tw" ? "台灣" : "日本",
           place(m.from_loc, m.source),
           place(m.to_loc, m.source),
+          m.warehouse_box_label ?? null,
+          m.activity_box_label ?? null,
           m.qty,
           taipei(m.occurred_at),
           taipei(m.created_at),

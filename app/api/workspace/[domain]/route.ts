@@ -10,7 +10,7 @@ const reply = (value: unknown, status = 200) =>
     headers: { "Cache-Control": "no-store" },
   });
 const valid = (domain: string): domain is Domain =>
-  domain === "inventory" || domain === "event" || domain === "events" || domain === "boxes" || domain === "packing";
+  domain === "inventory" || domain === "event" || domain === "events" || domain === "boxes" || domain === "packing" || domain === "sales";
 function requestedEvent(domain: Domain, params: URLSearchParams) {
   if (domain === "event") return parseEventId(params.get("eventId") ?? "1");
   if (domain === "packing") return parseEventId(params.get("eventId") ?? "");
@@ -46,6 +46,11 @@ const messages: Record<string, string> = {
   BOX_REMOVED: "這個箱子已刪除，請返回箱子清單。",
   BOX_HAS_ITEMS: "這箱還有商品。請先移到其他箱子，再刪除。",
   BOX_INSUFFICIENT: "來源箱內的件數不足，請核對最新清單。",
+  BOX_RESERVED: "這箱有商品已保留給出庫單。請先核對出庫單再調整箱內件數。",
+  SALE_MISSING: "找不到這張出庫單。",
+  SALE_STATE: "目前無法執行這項出庫操作。請核對最新進度、已揀件數與退貨件數。",
+  SALE_WRONG_BOX: "請核對這個品項的來源箱。",
+  ACTIVITY_SUPPLY_LINKED: "這筆紀錄連動箱內件數，請在活動來源明細更正。",
   SCAN_NOT_CANCELLABLE: "這筆掃碼目前無法取消。請核對箱內件數與操作紀錄。",
   PICK_LIST_REQUIRED: "請先匯入這場活動的備貨清單。",
   EMPTY_PICK_LIST: "所選數量欄沒有 1 件以上的品項。",
@@ -98,6 +103,13 @@ export async function GET(req: Request, ctx: Context) {
   const boxId = domain === "boxes" || domain === "packing" ? requestedBox(params) : undefined;
   if (eventId === null) return reply({ error: "活動編號無效。" }, 400);
   if (boxId === null) return reply({ error: "箱號連結無效。" }, 400);
+  if (domain === "sales" && (params.has("saleId") || params.has("q"))) {
+    const order = params.get("saleId");
+    const query = params.get("q")?.trim() || "";
+    if ((order && !boxIdPattern.test(order)) || query.length > 120) return reply({ error: messages.INVALID_INPUT }, 400);
+    const { data, error } = await auth.supabase.rpc("sales_snapshot", { p_order: order || null, p_query: query });
+    return error ? reply({ error: "暫時無法讀取出庫紀錄。" }, 503) : reply({ data });
+  }
   const boxHistory = params.get("boxHistory");
   if (boxHistory !== null && (domain === "boxes" || domain === "packing")) {
     const draft = params.get("draft");
@@ -115,13 +127,21 @@ export async function GET(req: Request, ctx: Context) {
     return reply({ entries, next: data.length > 25 ? entries[24].id : null });
   }
   const barcode = params.get("barcode");
+  const supplyCode = params.get("supplyCode");
+  if (supplyCode !== null && domain === "packing") {
+    const code = supplyCode.trim();
+    if (!code || code.length > 200) return reply({ error: messages.INVALID_CODE }, 400);
+    const { data, error } = await auth.supabase.rpc("activity_supply_product", { p_event: eventId, p_code: code });
+    return error ? reply({ error: "無法讀取活動商品。" }, 503) : reply({ data });
+  }
   if (barcode !== null && (domain === "boxes" || domain === "packing")) {
     if (!barcode.trim() || barcode.length > 200) return reply({ error: messages.INVALID_CODE }, 400);
     const code = barcode.trim();
     const result = domain === "packing"
-      ? await auth.supabase.from("popup_pick_codes").select("sku").eq("event_id", eventId).eq("code", code).maybeSingle()
+      ? await auth.supabase.rpc("activity_supply_product", { p_event: eventId, p_code: code })
       : await auth.supabase.from("product_codes").select("sku:product_id").eq("code", code).maybeSingle();
-    return result.error ? reply({ error: "無法讀取條碼。" }, 503) : reply({ sku: result.data?.sku ?? code });
+    return result.error ? reply({ error: "無法讀取條碼。" }, 503) :
+      reply({ sku: (domain === "packing" ? result.data?.product_id : result.data?.sku) ?? code });
   }
   const pickupSku = params.get("activityPickup");
   if (domain === "inventory" && pickupSku !== null) {
@@ -153,7 +173,9 @@ export async function GET(req: Request, ctx: Context) {
       .maybeSingle();
     if (data && !error) {
       const matchesScope =
-        domain === "inventory"
+        domain === "sales"
+          ? data.command.startsWith("sales/")
+          : domain === "inventory"
           ? data.command.startsWith("inventory/")
           : domain === "boxes"
             ? boxId ? data.result?.box === boxId && data.command.startsWith("box/") && data.command !== "box/create"
@@ -246,8 +268,12 @@ export async function POST(req: Request, ctx: Context) {
   )
     return reply({ error: "操作與所選活動不符。" }, 400);
   const managingBox = ["rename", "remove", "move"].includes(body.action);
+  if (domain === "sales" && body.action !== "create" && !boxIdPattern.test(body.data.order ?? "")) {
+    return reply({ error: messages.INVALID_INPUT }, 400);
+  }
   const command = domain === "boxes" ? managingBox ? "warehouse_box_manage" : "warehouse_box_write"
     : domain === "packing" ? managingBox ? "activity_box_manage" : "activity_packing_write"
+    : domain === "sales" ? "sales_write"
     : domain === "inventory" ? "warehouse_write"
     : domain === "event" && body.action.startsWith("count_") ? "activity_count_write"
     : "activity_write";
@@ -255,6 +281,10 @@ export async function POST(req: Request, ctx: Context) {
     ? await auth.supabase.rpc("box_cancel_scan", { p_request: body.key, p_data: body.data, p_event: eventId ?? null })
     : domain === "boxes" && body.action === "pickup_activity"
     ? await auth.supabase.rpc("activity_pickup_from_warehouse", { p_request: body.key, p_data: body.data })
+    : (domain === "boxes" && body.action === "transfer") ||
+      (domain === "packing" && body.action === "receive_japan") ||
+      (domain === "event" && body.action === "undo_supply")
+    ? await auth.supabase.rpc("activity_box_supply", { p_request: body.key, p_action: body.action, p_data: body.data })
     : (domain === "inventory" || domain === "boxes") && body.action === "add_product"
     ? await auth.supabase.rpc("warehouse_add_product", { p_request: body.key, p_data: body.data })
     : body.action === "restore" && (domain === "inventory" || domain === "event")

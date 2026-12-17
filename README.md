@@ -45,6 +45,10 @@ npm run inventory:local -- --data-dir .local-inventory/warehouse
 
 日常盤點從「按箱盤點」選箱再掃吊牌。掃到有台灣備貨需求的品項會提示活動名稱和缺件數，選擇活動箱並確認後，一次移入 1 件並更新兩邊的箱內清單。活動匯入時可將數量欄指定為「台灣倉庫備貨」。
 
+已確認的庫存箱可選「移入活動」指定品項和件數，或選「整箱移入活動」。先在目標活動建立活動箱，再確認移入。從日本帶來的商品，直接在活動箱用「登記日本來貨」掃吊牌。活動商品明細會分別顯示台灣取用和日本來貨，移動紀錄會記下活動箱及來源庫存箱。
+
+在「銷售出庫」建立單據、選商品所在箱並保留件數。從指定的箱子逐件掃吊牌揀貨，實際交給客人或交寄後按「確認交付」。揀錯或取消時先把已揀商品放回箱子。交付後可登記退貨放回，來往都有操作紀錄。
+
 ## 測試及審查
 
 ```sh
@@ -86,5 +90,12 @@ TEST_ENGINE=webkit npm run test:mobile
 10. `supabase/migrations/2026121210_packing_quantity_columns.sql` 保存活動備貨的多個數量欄與用途，匯入時略過全為零的品項。
 11. `supabase/migrations/2026121211_event_workflow.sql` 讓活動盤點讀取備貨品項，並加入活動刪除與專屬管理權限。
 12. `supabase/migrations/2026121212_activity_pickup.sql` 保存日常按箱盤點移入活動箱的操作，並核對台灣備貨缺件數。
+13. `supabase/migrations/2026121213_resume_box_count.sql` 支援續盤已確認的庫存箱。
+14. `supabase/migrations/2026121214_box_progress.sql` 即時保存箱內盤點進度與庫存位置。
+15. `supabase/migrations/2026121215_add_warehouse_product.sql` 支援從盤點新增商品。
+16. `supabase/migrations/2026121316_box_count_history.sql` 保存箱內逐筆盤點紀錄。
+17. `supabase/migrations/2026121317_box_scan_cancellation.sql` 支援取消一筆箱內掃碼。
+18. `supabase/migrations/2026121718_sales_outbound.sql` 保存銷售出庫單、庫存保留、揀貨、交付和退回。
+19. `supabase/migrations/2026121719_activity_supply.sql` 將台灣庫存移箱和日本來貨連到活動用貨明細。
 
 正式發布前先在測試庫驗證遷移及備份還原。請 Claude 檢查同一提交，並以實體 iPhone Safari、真實吊牌驗收同款五件、交錯掃碼、斷線重開、拒絕鏡頭、鎖屏與切換 App，記錄型號及 iOS 版本。確認後再遷移正式庫並發布相符的網站版本。

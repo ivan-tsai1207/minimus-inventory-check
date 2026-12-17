@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import type { ComponentProps } from "react";
 import type { EventCount, EventCountRow } from "@/lib/warehouse/activity";
 import { signed, taipei } from "@/lib/warehouse/model";
@@ -12,7 +11,6 @@ import SaveState from "../components/SaveState";
 import RestoreUncounted from "../components/RestoreUncounted";
 
 type Props = {
-  boxesHref: string;
   pickingItems: number;
   ledgerItems: number;
   count?: EventCount;
@@ -25,7 +23,7 @@ type Props = {
 };
 
 export default function EventStockCount({
-  boxesHref, pickingItems, ledgerItems, count, write, send, locked, paused, saveStatus, lookupOpen,
+  pickingItems, ledgerItems, count, write, send, locked, paused, saveStatus, lookupOpen,
 }: Props) {
   const [camera, setCamera] = useState(false);
   const [recentSku, setRecentSku] = useState("");
@@ -125,7 +123,6 @@ export default function EventStockCount({
               繼續掃碼
             </button>
           ))}
-          <Link className="box-entry" href={boxesHref}>備貨清單與裝箱</Link>
           {write && active && (
             <>
               <button onClick={() => { setEditing(null); setConfirmZero(false); setClosing({ action: "count_finish", revision: count.revision }); }} disabled={locked || !rows.length}>
